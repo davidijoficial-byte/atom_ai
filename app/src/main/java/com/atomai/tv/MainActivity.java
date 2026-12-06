@@ -3,6 +3,8 @@ package com.atomai.tv;
 import android.Manifest;
 import android.app.Activity;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -66,11 +68,21 @@ public class MainActivity extends Activity {
     private boolean ttsReady = false;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final JSONArray conversation = new JSONArray();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private boolean waitingForSpeechResult = false;
+    private final Runnable speechTimeout = () -> {
+        if (waitingForSpeechResult) {
+            waitingForSpeechResult = false;
+            if (recognizer != null) recognizer.cancel();
+            status.setText("No he recibido la transcripción de voz. Inténtalo otra vez.");
+            transcript.setText("Comprueba que el micrófono funciona y que el servicio de reconocimiento de voz está disponible.");
+        }
+    };
 
     private static class AnimatedOrb extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final long started = System.currentTimeMillis();
-        AnimatedOrb(Context context) { super(context); setLayerType(View.LAYER_TYPE_SOFTWARE, null); }
+        AnimatedOrb(Context context) { super(context); }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
@@ -96,7 +108,7 @@ public class MainActivity extends Activity {
             canvas.drawArc(cx-radius*1.22f, cy-radius*1.22f, cx+radius*1.22f, cy+radius*1.22f,
                 (System.currentTimeMillis()-started)/18f % 360f, 105f, false, paint);
             paint.setStyle(Paint.Style.FILL);
-            postInvalidateDelayed(40);
+            postInvalidateDelayed(80);
         }
     }
 
@@ -252,16 +264,26 @@ public class MainActivity extends Activity {
                 public void onBeginningOfSpeech() { }
                 public void onRmsChanged(float rms) { }
                 public void onBufferReceived(byte[] b) { }
-                public void onEndOfSpeech() { status.setText("Estoy pensando…"); }
+                public void onEndOfSpeech() {
+                    status.setText("Procesando tu voz…");
+                    mainHandler.removeCallbacks(speechTimeout);
+                    mainHandler.postDelayed(speechTimeout, 12000);
+                }
                 public void onError(int error) {
+                    waitingForSpeechResult = false;
+                    mainHandler.removeCallbacks(speechTimeout);
                     status.setText("No he podido escucharte. Comprueba el permiso del micrófono e inténtalo otra vez.");
                 }
                 public void onResults(Bundle b) {
+                    waitingForSpeechResult = false;
+                    mainHandler.removeCallbacks(speechTimeout);
                     ArrayList<String> results = b.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if (results != null && !results.isEmpty()) {
                         String said = results.get(0);
                         transcript.setText("Tú: " + said);
                         askGemini(said);
+                    } else {
+                        status.setText("No he podido interpretar lo que has dicho. Inténtalo otra vez.");
                     }
                 }
                 public void onPartialResults(Bundle b) { }
@@ -357,6 +379,9 @@ public class MainActivity extends Activity {
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es-ES");
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, false);
+        waitingForSpeechResult = true;
+        mainHandler.removeCallbacks(speechTimeout);
+        mainHandler.postDelayed(speechTimeout, 20000);
         recognizer.startListening(intent);
     }
 
@@ -371,7 +396,7 @@ public class MainActivity extends Activity {
     }
 
     private void askGemini(String question) {
-        status.setText("ATOM está pensando…");
+        status.setText("Consultando Gemini…");
         network.execute(() -> {
             HttpURLConnection connection = null;
             try {
