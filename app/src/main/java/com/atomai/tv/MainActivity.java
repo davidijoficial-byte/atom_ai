@@ -434,22 +434,51 @@ public class MainActivity extends Activity {
                     if (ttsReady) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "atom-ai-reply");
                 });
             } catch (Exception e) {
-                String message = e.getMessage() == null ? "" : e.getMessage();
+                String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                String detail = friendlyError(message);
                 runOnUiThread(() -> {
-                    if ("MISSING_KEY".equals(message)) {
-                        status.setText("Configura primero tu clave API.");
-                    } else if (message.startsWith("HTTP 400") || message.startsWith("HTTP 401") || message.startsWith("HTTP 403")) {
-                        status.setText("Gemini ha rechazado la clave o la solicitud. Revisa la clave y el acceso al modelo.");
-                    } else if (message.startsWith("HTTP 429")) {
-                        status.setText("Has alcanzado el límite temporal gratuito de Gemini. Espera un poco y vuelve a intentarlo.");
-                    } else {
-                        status.setText("No he podido conectar con Gemini. Comprueba Internet e inténtalo otra vez.");
-                    }
+                    status.setText(detail);
+                    transcript.setText("No se ha podido completar la consulta. Revisa el mensaje de error y vuelve a intentarlo.");
                 });
             } finally {
                 if (connection != null) connection.disconnect();
             }
         });
+    }
+
+    private String friendlyError(String message) {
+        if ("MISSING_KEY".equals(message)) return "Configura primero tu clave API de Gemini.";
+        if (message.startsWith("HTTP ")) {
+            int separator = message.indexOf(": ");
+            String code = separator > 0 ? message.substring(5, separator) : message.substring(5);
+            String raw = separator > 0 ? message.substring(separator + 2) : "";
+            String detail = "";
+            try {
+                JSONObject errorJson = new JSONObject(raw);
+                JSONObject error = errorJson.optJSONObject("error");
+                if (error != null) detail = error.optString("message", "");
+            } catch (Exception ignored) { }
+            if (detail.isEmpty()) detail = raw;
+            if (detail.length() > 220) detail = detail.substring(0, 220) + "…";
+            if ("400".equals(code) || "401".equals(code) || "403".equals(code)) {
+                return "Gemini rechaza la solicitud (HTTP " + code + "). " +
+                    (detail.isEmpty() ? "Comprueba que la clave API sea válida y tenga Gemini API habilitada." : detail);
+            }
+            if ("404".equals(code)) return "No se encuentra el modelo de Gemini (HTTP 404). " + detail;
+            if ("429".equals(code)) return "Límite de uso de Gemini alcanzado (HTTP 429). Espera y vuelve a intentarlo. " + detail;
+            return "Error de Gemini (HTTP " + code + "). " + detail;
+        }
+        if (message.contains("timed out") || message.contains("timeout")) {
+            return "La conexión con Gemini ha agotado el tiempo de espera. Comprueba Internet y vuelve a intentarlo.";
+        }
+        if (message.contains("Unable to resolve host") || message.contains("UnknownHost")) {
+            return "El televisor no puede acceder a Internet o resolver el servidor de Gemini. Comprueba la conexión Wi-Fi.";
+        }
+        if (message.contains("CLEARTEXT")) return "La conexión segura con Gemini ha sido bloqueada por Android.";
+        if (message.contains("Keystore") || message.contains("keystore") || message.contains("AEADBadTag")) {
+            return "No se puede descifrar la clave guardada. Vuelve a introducirla y pulsa GUARDAR CLAVE.";
+        }
+        return "Error de conexión: " + message;
     }
 
     private void conversationSafeRemoveLastUser() {
