@@ -25,7 +25,7 @@ header{text-align:center;padding:30px 0 4px} .eyebrow{font-size:10px;letter-spac
 <div class="orb-wrap"><div class="orb" id="orb"></div></div>
 <div class="state" id="state">Hola, estoy aquí. ¿En qué puedo ayudarte?</div><div class="substate" id="hint">Configura tu clave gratuita de pollinations para comenzar</div>
 <section class="chat" id="chat" aria-live="polite"></section>
-<form class="composer" id="form"><input id="prompt" autocomplete="off" placeholder="Escribe tu pregunta a ATOM…" aria-label="Tu mensaje"><button id="send" type="submit">Enviar</button></form>
+<form class="composer" id="form"><input id="prompt" autocomplete="off" placeholder="Escribe tu pregunta a ATOM…" aria-label="Tu mensaje"><button id="send" type="button">Enviar</button></form>
 <div class="actions"><button class="mic" id="mic" type="button">◉ &nbsp; HABLAR</button><button class="secondary" id="clear" type="button">NUEVA CONVERSACIÓN</button></div><button class="voice-test" id="voiceTest" type="button">🔊 &nbsp; ACTIVAR / PROBAR VOZ</button>
 <details class="settings" id="settings"><summary>INFORMACIÓN DEL SERVICIO</summary><p>ATOM AI utiliza un servicio de IA de acceso anónimo para responder. No necesitas registrarte, introducir claves API ni añadir una tarjeta. La disponibilidad y los límites dependen del proveedor.</p><div class="note">La búsqueda web utiliza fuentes abiertas; algunas consultas pueden tener resultados limitados.</div></details>
 </main>
@@ -106,7 +106,15 @@ async function ask(q,alreadyShown=false){
  }catch(e){status('No se ha podido completar la consulta',e.message||'Error de conexión');bubble('Error: '+(e.message||e),'ai');}
  finally{busy=false;$('send').disabled=false;$('mic').disabled=false;if(pendingQuestions.length){const next=pendingQuestions.shift();ask(next,true);}}
 }
-$('form').addEventListener('submit',e=>{e.preventDefault();const q=$('prompt').value.trim();if(q){$('prompt').value='';ask(q);}});
+function sendPrompt(){
+ const field=$('prompt');const q=field.value.trim();
+ if(!q)return;
+ field.value='';
+ field.blur();
+ ask(q);
+}
+$('send').addEventListener('click',sendPrompt);
+$('form').addEventListener('submit',e=>{e.preventDefault();sendPrompt();});
 $('clear').onclick=()=>{history=[];$('chat').innerHTML='';status('Nueva conversación','Estoy listo para escucharte.');};
 let voiceEnabled=false;
 function speak(t){if(!('speechSynthesis'in window)){status('Voz no disponible','Este navegador no ofrece síntesis de voz.');return;}try{const s=window.speechSynthesis;s.cancel();s.resume();const u=new SpeechSynthesisUtterance(t);u.lang='es-ES';u.rate=.94;u.pitch=1;const voices=s.getVoices();const spanish=voices.find(v=>/^es(-|_)/i.test(v.lang)&&/Spain|España|Spanish/i.test(v.name))||voices.find(v=>/^es(-|_)/i.test(v.lang));if(spanish)u.voice=spanish;u.onstart=()=>{$('orb').classList.remove('listening','thinking','error');$('orb').classList.add('speaking');status('ATOM está hablando…','Escucha mi respuesta');};u.onend=()=>{$('orb').classList.remove('speaking');status('ATOM AI','Estoy aquí para ayudarte.');};u.onerror=(e)=>{$('orb').classList.remove('speaking');status('Respuesta recibida, pero no se pudo reproducir la voz',e.error||'Comprueba el sonido y las voces de iOS.');};s.speak(u);}catch(e){status('No se pudo iniciar la voz',e.message||'Comprueba los ajustes de voz del iPhone.');}}
