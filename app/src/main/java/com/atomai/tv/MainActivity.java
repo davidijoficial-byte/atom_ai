@@ -59,9 +59,9 @@ import javax.crypto.spec.GCMParameterSpec;
 
 public class MainActivity extends Activity {
     private static final int REQUEST_AUDIO = 410;
-    private static final String KEY_ALIAS = "atom_ai_api_key_v1";
+    private static final String KEY_ALIAS = "atom_ai_brave_key_v1";
     private static final String PREFS = "atom_ai_secure_settings";
-    private static final String MODEL = "gemini-3.5-flash-lite";
+    
 
     private TextView status, transcript;
     private AnimatedOrb orb;
@@ -84,7 +84,7 @@ public class MainActivity extends Activity {
             waitingForSpeechResult = false;
             if (recognizer != null) recognizer.cancel();
             if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                startAudioRecording("El servicio de voz no ha respondido. Activando grabación directa.");
+                status.setText("El reconocimiento de voz no ha respondido. Vuelve a intentarlo o escribe tu pregunta."); orb.setMode(4);
             } else {
                 status.setText("Necesito permiso para usar el micrófono.");
                 transcript.setText("Concede el permiso de micrófono e inténtalo otra vez.");
@@ -180,7 +180,7 @@ public class MainActivity extends Activity {
         status.setPadding(0, 4, 0, 12);
 
         transcript = new TextView(this);
-        transcript.setText("Primero configura tu clave de Gemini.");
+        transcript.setText("Primero configura tu clave de Brave Search.");
         transcript.setTextColor(Color.rgb(174, 183, 210));
         transcript.setTextSize(17);
         transcript.setGravity(Gravity.CENTER);
@@ -190,7 +190,7 @@ public class MainActivity extends Activity {
         apiKeyInput = new EditText(this);
         apiKeyInput.setSingleLine(true);
         apiKeyInput.setTextSize(16);
-        apiKeyInput.setHint("Pega aquí tu clave API de Gemini");
+        apiKeyInput.setHint("Pega aquí tu clave API de Brave");
         apiKeyInput.setHintTextColor(Color.rgb(130, 140, 170));
         apiKeyInput.setTextColor(Color.WHITE);
         apiKeyInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
@@ -246,7 +246,7 @@ public class MainActivity extends Activity {
         messageRow.addView(sendButton);
 
         TextView settingsLabel = new TextView(this);
-        settingsLabel.setText("CONFIGURACIÓN DE GEMINI");
+        settingsLabel.setText("CONFIGURACIÓN DE BÚSQUEDA WEB");
         settingsLabel.setTextColor(Color.rgb(132, 145, 255));
         settingsLabel.setTextSize(12);
         settingsLabel.setLetterSpacing(0.12f);
@@ -278,8 +278,8 @@ public class MainActivity extends Activity {
         });
 
         if (hasSavedApiKey()) {
-            apiKeyInput.setHint("Clave guardada de forma cifrada");
-            transcript.setText("Clave configurada. Pulsa HABLAR para conversar.");
+            apiKeyInput.setHint("Clave de Brave guardada de forma cifrada");
+            transcript.setText("Brave configurado. Pulsa HABLAR para conversar.");
         }
 
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
@@ -298,7 +298,7 @@ public class MainActivity extends Activity {
                     waitingForSpeechResult = false;
                     mainHandler.removeCallbacks(speechTimeout);
                     if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
-                        startAudioRecording("El reconocimiento de voz de Android no está disponible. Usaré el micrófono directamente.");
+                        status.setText("El reconocimiento de voz no está disponible. Prueba el dictado del teclado o escribe tu pregunta."); orb.setMode(4);
                     } else {
                         status.setText("Necesito permiso para usar el micrófono."); orb.setMode(4);
                     }
@@ -310,7 +310,7 @@ public class MainActivity extends Activity {
                     if (results != null && !results.isEmpty()) {
                         String said = results.get(0);
                         transcript.setText("Tú: " + said);
-                        askGemini(said);
+                        askBrave(said);
                     } else {
                         status.setText("No he podido interpretar lo que has dicho. Inténtalo otra vez.");
                     }
@@ -322,7 +322,7 @@ public class MainActivity extends Activity {
     }
 
     private boolean hasSavedApiKey() {
-        return getPreferences(MODE_PRIVATE).contains("gemini_key");
+        return getPreferences(MODE_PRIVATE).contains("brave_key");
     }
 
     private SecretKey getOrCreateEncryptionKey() throws Exception {
@@ -361,8 +361,8 @@ public class MainActivity extends Activity {
                 .apply();
             apiKeyInput.setText("");
             apiKeyInput.setHint("Clave guardada de forma cifrada");
-            status.setText("Clave guardada de forma segura.");
-            transcript.setText("Ya puedes pulsar HABLAR para conversar con ATOM AI.");
+            status.setText("Clave de Brave guardada de forma segura.");
+            transcript.setText("Ya puedes pulsar HABLAR para buscar en Internet con ATOM AI.");
             micButton.requestFocus();
         } catch (Exception e) {
             status.setText("No se pudo guardar la clave. Inténtalo de nuevo.");
@@ -387,7 +387,7 @@ public class MainActivity extends Activity {
         if (question.isEmpty()) return;
         messageInput.setText("");
         transcript.setText("Tú: " + question);
-        askGemini(question);
+        askBrave(question);
     }
 
     private void listen() {
@@ -396,12 +396,12 @@ public class MainActivity extends Activity {
             return;
         }
         if (getPreferences(MODE_PRIVATE).getString("gemini_key", null) == null) {
-            status.setText("Primero introduce y guarda tu clave API de Gemini.");
+            status.setText("Primero introduce y guarda tu clave API de Brave Search.");
             apiKeyInput.requestFocus();
             return;
         }
         if (recognizer == null) {
-            startAudioRecording("Este dispositivo no incluye reconocimiento de voz. Usaré el micrófono directamente.");
+            status.setText("Este dispositivo no incluye reconocimiento de voz. Prueba el dictado del teclado o escribe tu pregunta."); orb.setMode(4);
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -420,7 +420,7 @@ public class MainActivity extends Activity {
         } catch (Exception e) {
             waitingForSpeechResult = false;
             mainHandler.removeCallbacks(speechTimeout);
-            startAudioRecording("No se pudo iniciar el reconocimiento de voz. Usaré el micrófono directamente.");
+            status.setText("No se pudo iniciar el reconocimiento de voz. Vuelve a intentarlo."); orb.setMode(4);
         }
     }
 
@@ -477,7 +477,7 @@ public class MainActivity extends Activity {
             }
             micButton.setText("◉   HABLAR CON ATOM");
         }
-        if (valid) askGeminiAudio(audioFile);
+        if (valid) status.setText("El reconocimiento de voz no está disponible en este dispositivo. Prueba el dictado del teclado o escribe tu pregunta."); orb.setMode(4);
         else if (audioFile != null) audioFile.delete();
     }
 
@@ -554,12 +554,13 @@ public class MainActivity extends Activity {
         }
     }
 
-    private void askGemini(String question) {
+    private void askBrave(String question) {
         if (requestInProgress) return;
         requestInProgress = true;
         micButton.setEnabled(false);
         sendButton.setEnabled(false);
-        status.setText("Consultando Gemini…");
+        status.setText("Buscando en Internet con Brave…");
+        transcript.setText("Consultando fuentes actuales y preparando la respuesta.");
         orb.setMode(2);
         network.execute(() -> {
             HttpURLConnection connection = null;
@@ -567,40 +568,54 @@ public class MainActivity extends Activity {
                 String apiKey = readApiKey();
                 if (apiKey == null || apiKey.isEmpty()) throw new Exception("MISSING_KEY");
 
-                JSONObject userMessage = new JSONObject();
-                userMessage.put("role", "user");
-                JSONArray userParts = new JSONArray();
-                userParts.put(new JSONObject().put("text", question));
-                userMessage.put("parts", userParts);
-                conversation.put(userMessage);
-
-                JSONObject body = new JSONObject();
-                body.put("contents", conversation);
-                body.put("generationConfig", new JSONObject()
-                    .put("maxOutputTokens", 700));
-
-                JSONObject response = generateGemini(body, apiKey);
-                JSONArray candidates = response.optJSONArray("candidates");
-                if (candidates == null || candidates.length() == 0) throw new Exception("NO_CANDIDATE");
-                JSONObject candidate = candidates.getJSONObject(0);
-                JSONObject responseContent = candidate.getJSONObject("content");
-                JSONArray parts = responseContent.getJSONArray("parts");
-                StringBuilder answerBuilder = new StringBuilder();
-                for (int i = 0; i < parts.length(); i++) {
-                    String partText = parts.getJSONObject(i).optString("text", "");
-                    if (!partText.isEmpty()) answerBuilder.append(partText);
+                JSONArray messages = new JSONArray();
+                messages.put(new JSONObject()
+                    .put("role", "system")
+                    .put("content", "Eres ATOM AI, un asistente en español. Responde de forma clara, útil y natural. Utiliza la búsqueda web integrada para verificar información actual. Distingue hechos de opiniones, no inventes datos y proporciona fuentes o enlaces cuando estén disponibles."));
+                synchronized (conversation) {
+                    for (int i = 0; i < conversation.length(); i++) {
+                        messages.put(conversation.getJSONObject(i));
+                    }
                 }
-                String answer = answerBuilder.toString().trim();
+                messages.put(new JSONObject().put("role", "user").put("content", question));
+
+                JSONObject body = new JSONObject()
+                    .put("model", "brave")
+                    .put("stream", false)
+                    .put("messages", messages);
+
+                URL url = new URL("https://api.search.brave.com/res/v1/chat/completions");
+                connection = (HttpURLConnection) url.openConnection();
+                connection.setRequestMethod("POST");
+                connection.setConnectTimeout(15000);
+                connection.setReadTimeout(60000);
+                connection.setDoOutput(true);
+                connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                connection.setRequestProperty("Accept", "application/json");
+                connection.setRequestProperty("X-Subscription-Token", apiKey);
+                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+                try (OutputStream out = connection.getOutputStream()) { out.write(payload); }
+                int code = connection.getResponseCode();
+                InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+                String responseText = readStream(stream);
+                if (code < 200 || code >= 300) throw new Exception("BRAVE_HTTP " + code + ": " + responseText);
+
+                JSONObject response = new JSONObject(responseText);
+                JSONArray choices = response.optJSONArray("choices");
+                if (choices == null || choices.length() == 0) throw new Exception("EMPTY_RESPONSE");
+                String answer = choices.getJSONObject(0).optJSONObject("message").optString("content", "").trim();
                 if (answer.isEmpty()) throw new Exception("EMPTY_RESPONSE");
 
-                JSONObject modelMessage = new JSONObject();
-                modelMessage.put("role", "model");
-                modelMessage.put("parts", new JSONArray().put(new JSONObject().put("text", answer)));
-                conversation.put(modelMessage);
-                while (conversation.length() > 12) conversation.remove(0);
+                synchronized (conversation) {
+                    conversation.put(new JSONObject().put("role", "user").put("content", question));
+                    conversation.put(new JSONObject().put("role", "assistant").put("content", answer));
+                    while (conversation.length() > 12) conversation.remove(0);
+                }
 
                 runOnUiThread(() -> {
+                    transcript.setText("Respuesta de Brave Search");
                     status.setText(answer);
+                    orb.setMode(3);
                     if (ttsReady) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "atom-ai-reply");
                     else orb.setMode(0);
                 });
@@ -610,7 +625,7 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     status.setText(detail);
                     orb.setMode(4);
-                    transcript.setText("No se ha podido completar la consulta. Revisa el mensaje de error y vuelve a intentarlo.");
+                    transcript.setText("No se ha podido completar la búsqueda. Comprueba la clave de Brave y la conexión a Internet.");
                 });
             } finally {
                 if (connection != null) connection.disconnect();
@@ -662,8 +677,8 @@ public class MainActivity extends Activity {
     }
 
     private String friendlyError(String message) {
-        if ("MISSING_KEY".equals(message)) return "Configura primero tu clave API de Gemini.";
-        if (message.startsWith("HTTP ")) {
+        if ("MISSING_KEY".equals(message)) return "Configura primero tu clave API de Brave Search.";
+        if (message.startsWith("BRAVE_HTTP ")) {\n            int separator = message.indexOf(": ");\n            String code = separator > 0 ? message.substring(11, separator) : message.substring(11);\n            String raw = separator > 0 ? message.substring(separator + 2) : "";\n            if ("401".equals(code) || "403".equals(code)) return "Brave no acepta la clave API (HTTP " + code + "). Comprueba que sea correcta.";\n            if ("429".equals(code)) return "Se ha alcanzado el límite gratuito de Brave. No se realizará ningún cargo automático; espera a que se renueven los créditos.";\n            return "Error de Brave Search (HTTP " + code + "). " + raw;\n        }\n        if (message.startsWith("HTTP ")) {
             int separator = message.indexOf(": ");
             String code = separator > 0 ? message.substring(5, separator) : message.substring(5);
             String raw = separator > 0 ? message.substring(separator + 2) : "";
@@ -684,14 +699,14 @@ public class MainActivity extends Activity {
             return "Error de Gemini (HTTP " + code + "). " + detail;
         }
         if (message.contains("timed out") || message.contains("timeout")) {
-            return "La conexión con Gemini ha agotado el tiempo de espera. Comprueba Internet y vuelve a intentarlo.";
+            return "La búsqueda en Internet ha agotado el tiempo de espera. Comprueba la conexión y vuelve a intentarlo.";
         }
         if (message.contains("Unable to resolve host") || message.contains("UnknownHost")) {
-            return "El televisor no puede acceder a Internet o resolver el servidor de Gemini. Comprueba la conexión Wi-Fi.";
+            return "El televisor no puede acceder a Internet o resolver el servidor de búsqueda. Comprueba la conexión Wi-Fi.";
         }
         if (message.contains("CLEARTEXT")) return "La conexión segura con Gemini ha sido bloqueada por Android.";
         if (message.contains("Keystore") || message.contains("keystore") || message.contains("AEADBadTag")) {
-            return "No se puede descifrar la clave guardada. Vuelve a introducirla y pulsa GUARDAR CLAVE.";
+            return "No se puede descifrar la clave guardada. Vuelve a introducir tu clave de Brave y pulsa GUARDAR CLAVE.";
         }
         return "Error de conexión: " + message;
     }
