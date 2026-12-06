@@ -47,15 +47,16 @@ async function chooseModel(k){
       const data=await r.json();
       const available=(data.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''));
       const flash=available.filter(n=>/flash/i.test(n));
-      const priority=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-3.7-flash','gemini-3.6-flash','gemini-2.5-flash-lite','gemini-2.5-flash'];
-      modelCandidates=[...priority.filter(n=>flash.includes(n)),...flash.filter(n=>!priority.includes(n))];
-      modelName=modelCandidates[0]||preferred;
+      const usableFlash=flash.filter(n=>!/^gemini-2\\.5-/i.test(n));
+      modelCandidates=[...usableFlash.filter(n=>n===preferred),...usableFlash.filter(n=>n!==preferred)];
+      if(!modelCandidates.length)modelCandidates=[preferred];
+      modelName=modelCandidates[0];
     }else{
-      modelCandidates=[preferred,'gemini-2.5-flash-lite','gemini-2.5-flash'];
+      modelCandidates=[preferred];
       modelName=preferred;
     }
   }catch(e){
-    modelCandidates=[preferred,'gemini-2.5-flash-lite','gemini-2.5-flash'];
+    modelCandidates=[preferred];
     modelName=preferred;
   }
   if(!modelCandidates.includes(modelName))modelCandidates.unshift(modelName);
@@ -71,7 +72,7 @@ async function requestGemini(url,options){
     const targetUrl=match?url.replace('/models/'+match[1]+':generateContent','/models/'+encodeURIComponent(target)+':generateContent'):url;
     response=await fetch(targetUrl,options);
     if(response.ok)return response;
-    if(response.status!==429&&response.status!==503)return response;
+    if(response.status!==429&&response.status!==503&&response.status!==404)return response;
     if(i<candidates.length-1)continue;
   }
   return response;
