@@ -23,21 +23,19 @@ header{text-align:center;padding:30px 0 4px} .eyebrow{font-size:10px;letter-spac
 <body><main>
 <header><div class="eyebrow">TU ASISTENTE INTELIGENTE</div><div class="brand">ATOM AI</div><div class="tag">PREGUNTA · IMAGINA · DESCUBRE</div></header>
 <div class="orb-wrap"><div class="orb" id="orb"></div></div>
-<div class="state" id="state">Hola, estoy aquí. ¿En qué puedo ayudarte?</div><div class="substate" id="hint">Configura tu clave gratuita de OpenRouter para comenzar</div>
+<div class="state" id="state">Hola, estoy aquí. ¿En qué puedo ayudarte?</div><div class="substate" id="hint">Configura tu clave gratuita de pollinations para comenzar</div>
 <section class="chat" id="chat" aria-live="polite"></section>
 <form class="composer" id="form"><input id="prompt" autocomplete="off" placeholder="Escribe tu pregunta a ATOM…" aria-label="Tu mensaje"><button id="send" type="submit">Enviar</button></form>
 <div class="actions"><button class="mic" id="mic" type="button">◉ &nbsp; HABLAR</button><button class="secondary" id="clear" type="button">NUEVA CONVERSACIÓN</button></div><button class="voice-test" id="voiceTest" type="button">🔊 &nbsp; ACTIVAR / PROBAR VOZ</button>
-<details class="settings" open id="settings"><summary>CONFIGURACIÓN DE IA GRATUITA Y BÚSQUEDA</summary><p>Introduce tu clave API gratuita de OpenRouter. No necesitas añadir tarjeta ni comprar créditos.</p><div class="keyrow"><input id="key" type="password" placeholder="Pega aquí tu clave API de OpenRouter" autocomplete="off"><button id="save" type="button">Guardar</button></div><div class="note" id="keynote">Tu clave se guarda solo en este navegador. No la compartas ni uses dispositivos públicos.</div></details>
+<details class="settings" id="settings"><summary>INFORMACIÓN DEL SERVICIO</summary><p>ATOM AI utiliza un servicio de IA de acceso anónimo para responder. No necesitas registrarte, introducir claves API ni añadir una tarjeta. La disponibilidad y los límites dependen del proveedor.</p><div class="note">La búsqueda web utiliza fuentes abiertas; algunas consultas pueden tener resultados limitados.</div></details>
 </main>
 <script>
 const $=id=>document.getElementById(id);let history=[];let busy=false;let modelName=null;let modelCandidates=[];
-const saved=localStorage.getItem('atom_openrouter_key');if(saved){$('key').placeholder='Clave de OpenRouter guardada en este iPhone';$('hint').textContent='Búsqueda configurada. Puedes escribir o hablar conmigo.';$('settings').open=false;}
+$('hint').textContent='Puedes escribir o hablar conmigo. No necesitas configurar una clave.';
 function status(a,b=''){ $('state').textContent=a;$('hint').textContent=b;const t=(a+' '+b).toLowerCase();const orb=$('orb');orb.classList.remove('listening','thinking','speaking','error');if(/escuch|listening|habla ahora/.test(t))orb.classList.add('listening');else if(/pensando|procesando|conectando|enviando|generando/.test(t))orb.classList.add('thinking');else if(/error|no se ha podido|no se pudo|fallo/.test(t))orb.classList.add('error');}
 function bubble(text,who,sources=[]){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;if(sources.length){const wrap=document.createElement('div');wrap.style.cssText='margin-top:12px;padding-top:9px;border-top:1px solid #343d65;font-size:12px';const heading=document.createElement('div');heading.textContent='Fuentes consultadas';heading.style.cssText='font-weight:700;color:#aab4ff;margin-bottom:6px';wrap.appendChild(heading);sources.forEach((source,i)=>{if(!source?.uri)return;const a=document.createElement('a');a.href=source.uri;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(i+1)+'. '+(source.title||source.uri);a.style.cssText='display:block;color:#aebcff;text-decoration:underline;margin:5px 0;overflow-wrap:anywhere';wrap.appendChild(a);});el.appendChild(wrap);}$('chat').appendChild(el);$('chat').scrollTop=$('chat').scrollHeight;}
 function getGrounding(data){const meta=data?.candidates?.[0]?.groundingMetadata||{};const chunks=meta.groundingChunks||[];const sources=chunks.map(x=>x.web).filter(x=>x&&x.uri);return sources;}
 function showSearchSuggestions(data){const html=data?.candidates?.[0]?.groundingMetadata?.searchEntryPoint?.renderedContent;if(!html)return;const box=document.createElement('div');box.className='msg ai';box.style.cssText='font-size:12px;max-width:100%';box.innerHTML=html;$('chat').appendChild(box);$('chat').scrollTop=$('chat').scrollHeight;}
-function key(){return $('key').value.trim()||localStorage.getItem('atom_openrouter_key')||'';}
-$('save').onclick=()=>{const k=$('key').value.trim();if(!k){status('Introduce primero tu clave API.');return;}localStorage.setItem('atom_openrouter_key',k);$('key').value='';$('key').placeholder='Clave guardada en este iPhone';$('settings').open=false;status('Clave de OpenRouter guardada.','Ya puedes conversar con ATOM AI.');};
 function isWeatherQuery(q){return /\\b(tiempo|clima|pron[oó]stico|temperatura|llueve|lluvia|va a llover|har[aá] viento)\\b/i.test(q||'');}
 function weatherPlace(q){const m=(q||'').match(/\\b(?:en|de|para)\\s+([\\p{L}][\\p{L} .'-]{1,50}?)(?=\\s+(?:hoy|mañana|esta|este|ahora|el|la|los|las|durante)|[?.!,]|$)/iu);return m?m[1].trim():'';}
 function weatherCode(code){const map={0:'despejado',1:'mayormente despejado',2:'parcialmente nublado',3:'nublado',45:'niebla',48:'niebla con escarcha',51:'llovizna ligera',53:'llovizna',55:'llovizna intensa',61:'lluvia ligera',63:'lluvia moderada',65:'lluvia intensa',71:'nieve ligera',73:'nieve moderada',75:'nieve intensa',80:'chubascos ligeros',81:'chubascos',82:'chubascos fuertes',95:'tormenta',96:'tormenta con granizo',99:'tormenta fuerte con granizo'};return map[code]||'condiciones variables';}
@@ -78,29 +76,28 @@ async function ask(q){
  if(busy)return;
  bubble(q,'user');
  busy=true;$('send').disabled=$('mic').disabled=true;
- status('ATOM está buscando…','Consultando fuentes abiertas y preparando la respuesta');
+ status('ATOM está buscando…','Consultando fuentes abiertas');
  try{
   const weather=await weatherAnswer(q);
   if(weather){bubble(weather,'ai');if(voiceEnabled)speak(weather);status('ATOM AI','Pronóstico meteorológico actualizado');return;}
-  const k=key();
-  if(!k){status('Falta la clave gratuita de OpenRouter','Abre Configuración y pega tu clave API. No necesitas tarjeta.');$('settings').open=true;return;}
   const sources=await searchWeb(q);
-  status('ATOM está pensando…','Conectando con un modelo gratuito');
-  const sourceText=sources.length?sources.map((x,i)=>(i+1)+'. '+x.title+'\n'+x.text+'\nURL: '+x.url).join('\n\n'):'No se han encontrado extractos de búsqueda para esta consulta. Responde usando tu conocimiento y advierte si la información puede estar desactualizada.';
+  status('ATOM está pensando…','Conectando con el servicio gratuito');
+  const sourceText=sources.length?sources.map((x,i)=>(i+1)+'. '+x.title+'\n'+x.text+'\nURL: '+x.url).join('\n\n'):'No se han encontrado extractos de búsqueda. Responde usando tu conocimiento e indica si la información puede estar desactualizada.';
   const messages=[
-   {role:'system',content:'Eres ATOM AI, un asistente en español. Responde de forma natural, clara y útil. Si se facilitan resultados web, úsalos como contexto, no inventes datos y distingue lo confirmado de lo incierto. Para información actual, indica si las fuentes encontradas no bastan. No afirmes haber buscado en toda Internet.'},
+   {role:'system',content:'Eres ATOM AI, un asistente en español. Responde de forma natural, clara y útil. Usa los resultados web proporcionados como contexto, no inventes datos y distingue lo confirmado de lo incierto. Si las fuentes no bastan, dilo. No afirmes haber buscado en toda Internet.'},
    ...history.map(m=>({role:m.role==='model'?'assistant':m.role,content:m.parts?.map(p=>p.text||'').join('')||''})),
-   {role:'user',content:'Pregunta: '+q+'\n\nResultados de búsqueda disponibles:\n'+sourceText}
+   {role:'user',content:'Pregunta: '+q+'\n\nResultados web disponibles:\n'+sourceText}
   ];
   const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),60000);
   let res;
-  try{res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+k,'HTTP-Referer':location.origin,'X-Title':'ATOM AI'},body:JSON.stringify({model:'openrouter/free',messages,temperature:0.5,max_tokens:900}),signal:ctl.signal});}
+  try{res=await fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'openai-fast',messages,temperature:0.5,max_tokens:900}),signal:ctl.signal});}
   catch(err){if(err.name==='AbortError')throw new Error('El servicio gratuito ha tardado demasiado. Vuelve a intentarlo.');throw err;}
   finally{clearTimeout(timer);}
-  const data=await res.json();
-  if(!res.ok){const detail=data.error?.message||('HTTP '+res.status);if(res.status===401||res.status===403)throw new Error('OpenRouter no acepta la clave. Comprueba que sea correcta.');if(res.status===429)throw new Error('Se ha alcanzado el límite gratuito de consultas. Espera a que se renueve.');throw new Error(detail);}
-  const answer=data.choices?.[0]?.message?.content?.trim();
-  if(!answer)throw new Error('El modelo gratuito no ha devuelto respuesta. Prueba de nuevo.');
+  const raw=await res.text();
+  if(!res.ok)throw new Error('El servicio gratuito no está disponible ahora (HTTP '+res.status+'). Prueba de nuevo más tarde.');
+  let data;try{data=JSON.parse(raw);}catch(e){throw new Error('El servicio ha devuelto una respuesta no válida. Inténtalo de nuevo.');}
+  const answer=data.choices?.[0]?.message?.content?.trim()||data.choices?.[0]?.text?.trim();
+  if(!answer)throw new Error('El servicio gratuito no ha devuelto respuesta. Prueba otra vez.');
   history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:answer}]});
   if(history.length>16)history=history.slice(-16);
   bubble(answer,'ai',sources.map(x=>({uri:x.url,title:x.title})).filter(x=>x.uri));
