@@ -73,39 +73,74 @@ async function searchWeb(q){
  return results.filter(x=>{const k=x.url||x.title;if(seen.has(k))return false;seen.add(k);return true;}).slice(0,8);
 }
 const pendingQuestions=[];
-async function ask(q,alreadyShown=false){
- if(busy){pendingQuestions.push(q);bubble(q,'user');status('Mensaje en cola','ATOM responderá cuando termine la consulta anterior.');return;}
- if(!alreadyShown)bubble(q,'user');
- busy=true;$('mic').disabled=true;$('send').disabled=false;
- status('ATOM está buscando…','Consultando fuentes abiertas');
- try{
-  const weather=await weatherAnswer(q);
-  if(weather){bubble(weather,'ai');if(voiceEnabled)speak(weather);status('ATOM AI','Pronóstico meteorológico actualizado');return;}
-  const sources=await searchWeb(q);
-  status('ATOM está pensando…','Conectando con el servicio gratuito');
-  const sourceText=sources.length?sources.map((x,i)=>(i+1)+'. '+x.title+'\n'+x.text+'\nURL: '+x.url).join('\n\n'):'No se han encontrado extractos de búsqueda. Responde usando tu conocimiento e indica si la información puede estar desactualizada.';
-  const messages=[
-   {role:'system',content:'Eres ATOM AI, un asistente en español. Responde de forma natural, clara y útil. Usa los resultados web proporcionados como contexto, no inventes datos y distingue lo confirmado de lo incierto. Si las fuentes no bastan, dilo. No afirmes haber buscado en toda Internet.'},
-   ...history.map(m=>({role:m.role==='model'?'assistant':m.role,content:m.parts?.map(p=>p.text||'').join('')||''})),
-   {role:'user',content:'Pregunta: '+q+'\n\nResultados web disponibles:\n'+sourceText}
-  ];
-  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),60000);
-  let res;
-  try{res=await fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'openai-fast',messages,temperature:0.5,max_tokens:900}),signal:ctl.signal});}
-  catch(err){if(err.name==='AbortError')throw new Error('El servicio gratuito ha tardado demasiado. Vuelve a intentarlo.');throw err;}
-  finally{clearTimeout(timer);}
-  const raw=await res.text();
-  if(!res.ok)throw new Error('El servicio gratuito no está disponible ahora (HTTP '+res.status+'). Prueba de nuevo más tarde.');
-  let data;try{data=JSON.parse(raw);}catch(e){throw new Error('El servicio ha devuelto una respuesta no válida. Inténtalo de nuevo.');}
-  const answer=data.choices?.[0]?.message?.content?.trim()||data.choices?.[0]?.text?.trim();
-  if(!answer)throw new Error('El servicio gratuito no ha devuelto respuesta. Prueba otra vez.');
-  history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:answer}]});
-  if(history.length>16)history=history.slice(-16);
-  bubble(answer,'ai',sources.map(x=>({uri:x.url,title:x.title})).filter(x=>x.uri));
-  if(voiceEnabled){status('ATOM AI','Respuesta recibida');speak(answer);}else status('Respuesta recibida','Activa la voz para escuchar a ATOM.');
- }catch(e){status('No se ha podido completar la consulta',e.message||'Error de conexión');bubble('Error: '+(e.message||e),'ai');}
- finally{busy=false;$('send').disabled=false;$('mic').disabled=false;if(pendingQuestions.length){const next=pendingQuestions.shift();ask(next,true);}}
+let queueRunning=false;
+function enqueueQuestion(q,alreadyShown=false){
+ const clean=(q||'').trim();
+ if(!clean)return;
+ if(!alreadyShown)bubble(clean,'user');
+ pendingQuestions.push(clean);
+ if(queueRunning){
+  status('Mensaje añadido a la cola','ATOM terminará la respuesta actual y continuará con tu siguiente mensaje.');
+  return;
+ }
+ processQuestionQueue();
 }
+async function processQuestionQueue(){
+ if(queueRunning)return;
+ queueRunning=true;
+ $('send').disabled=false;
+ $('mic').disabled=false;
+ try{
+  while(pendingQuestions.length){
+   const q=pendingQuestions.shift();
+   status(pendingQuestions.length?'Procesando conversación…':'ATOM está buscando…',
+    pendingQuestions.length?(pendingQuestions.length+' mensaje(s) esperando'):'Consultando fuentes abiertas');
+   try{
+    const weather=await weatherAnswer(q);
+    if(weather){
+     history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:weather}]});
+     if(history.length>24)history=history.slice(-24);
+     bubble(weather,'ai');
+     if(voiceEnabled)speak(weather);
+     continue;
+    }
+    const sources=await searchWeb(q);
+    status('ATOM está pensando…',pendingQuestions.length?'Hay más mensajes esperando':'Conectando con el servicio gratuito');
+    const sourceText=sources.length?sources.map((x,i)=>(i+1)+'. '+x.title+'\\n'+x.text+'\\nURL: '+x.url).join('\\n\\n'):'No se han encontrado extractos de búsqueda. Responde usando tu conocimiento e indica si la información puede estar desactualizada.';
+    const messages=[
+     {role:'system',content:'Eres ATOM AI, un asistente conversacional en español. Mantén el hilo de toda la conversación, recuerda los mensajes anteriores y responde a seguimientos como «¿por qué?», «amplía eso» o «¿y en mi caso?» usando el contexto. Responde de forma natural, clara y útil. Usa los resultados web proporcionados como contexto, no inventes datos y distingue lo confirmado de lo incierto. Si las fuentes no bastan, dilo. No afirmes haber buscado en toda Internet.'},
+     ...history.map(m=>({role:m.role==='model'?'assistant':m.role,content:m.parts?.map(p=>p.text||'').join('')||''})),
+     {role:'user',content:'Pregunta: '+q+'\\n\\nResultados web disponibles:\\n'+sourceText}
+    ];
+    const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),60000);
+    let res;
+    try{res=await fetch('https://text.pollinations.ai/openai',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'openai-fast',messages,temperature:0.5,max_tokens:900}),signal:ctl.signal});}
+    catch(err){if(err.name==='AbortError')throw new Error('El servicio gratuito ha tardado demasiado. Vuelve a intentarlo.');throw err;}
+    finally{clearTimeout(timer);}
+    const raw=await res.text();
+    if(!res.ok)throw new Error('El servicio gratuito no está disponible ahora (HTTP '+res.status+'). Prueba de nuevo más tarde.');
+    let data;try{data=JSON.parse(raw);}catch(e){throw new Error('El servicio ha devuelto una respuesta no válida. Inténtalo de nuevo.');}
+    const answer=data.choices?.[0]?.message?.content?.trim()||data.choices?.[0]?.text?.trim();
+    if(!answer)throw new Error('El servicio gratuito no ha devuelto respuesta. Prueba otra vez.');
+    history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:answer}]});
+    if(history.length>24)history=history.slice(-24);
+    bubble(answer,'ai',sources.map(x=>({uri:x.url,title:x.title})).filter(x=>x.uri));
+    if(voiceEnabled)speak(answer);
+   }catch(e){
+    const message=e.message||'Error de conexión';
+    bubble('No he podido responder a este mensaje: '+message,'ai');
+    status('Consulta pendiente de reintento',pendingQuestions.length?'Continuaré con los siguientes mensajes':'Puedes volver a enviarlo cuando quieras.');
+   }
+  }
+ }finally{
+  queueRunning=false;
+  $('send').disabled=false;
+  $('mic').disabled=false;
+  status('ATOM AI','Estoy aquí. Puedes continuar la conversación.');
+  if(pendingQuestions.length)processQuestionQueue();
+ }
+}
+function ask(q,alreadyShown=false){enqueueQuestion(q,alreadyShown);}
 function sendPrompt(){
  const field=$('prompt');const q=field.value.trim();
  if(!q)return;
