@@ -20,6 +20,10 @@ import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.graphics.Color;
+import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RadialGradient;
+import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
@@ -50,7 +54,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_AUDIO = 410;
     private static final String KEY_ALIAS = "atom_ai_api_key_v1";
     private static final String PREFS = "atom_ai_secure_settings";
-    private static final String MODEL = "gemini-3.8-flash";
+    private static final String MODEL = "gemini-2.5-flash";
 
     private TextView status, transcript;
     private TextToSpeech tts;
@@ -60,6 +64,39 @@ public class MainActivity extends Activity {
     private boolean ttsReady = false;
     private final ExecutorService network = Executors.newSingleThreadExecutor();
     private final JSONArray conversation = new JSONArray();
+
+    private static class AnimatedOrb extends View {
+        private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        private final long started = System.currentTimeMillis();
+        AnimatedOrb(Context context) { super(context); setLayerType(View.LAYER_TYPE_SOFTWARE, null); }
+        @Override protected void onDraw(Canvas canvas) {
+            super.onDraw(canvas);
+            float cx = getWidth() / 2f, cy = getHeight() / 2f;
+            float pulse = 1f + 0.045f * (float)Math.sin((System.currentTimeMillis()-started)/420.0);
+            float radius = Math.min(getWidth(), getHeight()) * 0.34f * pulse;
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(1.6f);
+            paint.setColor(Color.argb(75, 112, 132, 255));
+            canvas.drawCircle(cx, cy, radius * 1.48f, paint);
+            paint.setStrokeWidth(1f);
+            paint.setColor(Color.argb(42, 185, 112, 255));
+            canvas.drawCircle(cx, cy, radius * 1.68f, paint);
+            paint.setStyle(Paint.Style.FILL);
+            paint.setShader(new RadialGradient(cx-radius*.24f, cy-radius*.30f, radius*1.35f,
+                new int[]{Color.rgb(218,224,255), Color.rgb(112,126,255),
+                Color.rgb(92,62,204), Color.argb(0,20,20,70)},
+                new float[]{0f,.25f,.68f,1f}, Shader.TileMode.CLAMP));
+            canvas.drawCircle(cx, cy, radius, paint);
+            paint.setShader(null);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(2.4f);
+            paint.setColor(Color.argb(125, 178, 190, 255));
+            canvas.drawArc(cx-radius*1.22f, cy-radius*1.22f, cx+radius*1.22f, cy+radius*1.22f,
+                (System.currentTimeMillis()-started)/18f % 360f, 105f, false, paint);
+            paint.setStyle(Paint.Style.FILL);
+            postInvalidateDelayed(40);
+        }
+    }
 
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -73,30 +110,45 @@ public class MainActivity extends Activity {
         root.setPadding(42, 18, 42, 18);
         root.setBackgroundColor(Color.rgb(7, 9, 22));
 
+        root.setPadding(64, 24, 64, 24);
+
+        TextView eyebrow = new TextView(this);
+        eyebrow.setText("TU ASISTENTE INTELIGENTE");
+        eyebrow.setTextColor(Color.rgb(132, 145, 255));
+        eyebrow.setTextSize(13);
+        eyebrow.setLetterSpacing(0.22f);
+        eyebrow.setGravity(Gravity.CENTER);
+
         TextView title = new TextView(this);
         title.setText("ATOM AI");
         title.setTextColor(Color.WHITE);
-        title.setTextSize(32);
+        title.setTextSize(38);
+        title.setLetterSpacing(0.12f);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         title.setGravity(Gravity.CENTER);
 
-        TextView orb = new TextView(this);
-        orb.setText("◉");
-        orb.setTextColor(Color.rgb(116, 128, 255));
-        orb.setTextSize(88);
-        orb.setGravity(Gravity.CENTER);
+        TextView tagline = new TextView(this);
+        tagline.setText("PREGUNTA. IMAGINA. DESCUBRE.");
+        tagline.setTextColor(Color.rgb(128, 139, 173));
+        tagline.setTextSize(12);
+        tagline.setLetterSpacing(0.16f);
+        tagline.setGravity(Gravity.CENTER);
+        tagline.setPadding(0, 0, 0, 4);
+
+        View orb = new AnimatedOrb(this);
+        orb.setLayoutParams(new LinearLayout.LayoutParams(260, 210));
 
         status = new TextView(this);
         status.setText("Hola, estoy aquí. ¿En qué puedo ayudarte?");
         status.setTextColor(Color.WHITE);
-        status.setTextSize(21);
+        status.setTextSize(22);
         status.setGravity(Gravity.CENTER);
         status.setPadding(0, 4, 0, 12);
 
         transcript = new TextView(this);
         transcript.setText("Primero configura tu clave de Gemini.");
         transcript.setTextColor(Color.rgb(174, 183, 210));
-        transcript.setTextSize(16);
+        transcript.setTextSize(17);
         transcript.setGravity(Gravity.CENTER);
         transcript.setPadding(0, 0, 0, 12);
 
@@ -112,17 +164,21 @@ public class MainActivity extends Activity {
         apiKeyInput.setFocusableInTouchMode(true);
 
         Button saveButton = new Button(this);
-        saveButton.setText("GUARDAR CLAVE");
+        saveButton.setText("GUARDAR CLAVE  ✓");
         saveButton.setFocusable(true);
+        saveButton.setAllCaps(false);
         saveButton.setOnClickListener(v -> saveApiKey());
 
         micButton = new Button(this);
-        micButton.setText("🎙  HABLAR");
-        micButton.setTextSize(18);
+        micButton.setText("◉   HABLAR CON ATOM");
+        micButton.setTextSize(19);
+        micButton.setAllCaps(false);
         micButton.setFocusable(true);
         micButton.setOnClickListener(v -> listen());
 
+        root.addView(eyebrow);
         root.addView(title);
+        root.addView(tagline);
         root.addView(orb);
         root.addView(status);
         root.addView(transcript);
