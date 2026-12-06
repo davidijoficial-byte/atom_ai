@@ -55,7 +55,7 @@ public class MainActivity extends Activity {
     private static final int REQUEST_AUDIO = 410;
     private static final String KEY_ALIAS = "atom_ai_api_key_v1";
     private static final String PREFS = "atom_ai_secure_settings";
-    private static final String MODEL = "gemini-2.5-flash";
+    private static final String MODEL = "gemini-3.8-flash";
 
     private TextView status, transcript;
     private TextToSpeech tts;
