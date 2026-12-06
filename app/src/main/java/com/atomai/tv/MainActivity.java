@@ -530,12 +530,12 @@ public class MainActivity extends Activity {
             if (detail.isEmpty()) detail = raw;
             if (detail.length() > 220) detail = detail.substring(0, 220) + "…";
             if ("400".equals(code) || "401".equals(code) || "403".equals(code)) {
-                return "Gemini rechaza la solicitud (HTTP " + code + "). " +
-                    (detail.isEmpty() ? "Comprueba que la clave API sea válida y tenga Gemini API habilitada." : detail);
+                return "Brave rechaza la solicitud (HTTP " + code + "). " +
+                    (detail.isEmpty() ? "Comprueba que la clave API de Brave sea válida." : detail);
             }
-            if ("404".equals(code)) return "No se encuentra el modelo de Gemini (HTTP 404). " + detail;
-            if ("429".equals(code)) return "Límite de uso de Gemini alcanzado (HTTP 429). Espera y vuelve a intentarlo. " + detail;
-            return "Error de Gemini (HTTP " + code + "). " + detail;
+            if ("404".equals(code)) return "Brave no encuentra el servicio solicitado (HTTP 404). " + detail;
+            if ("429".equals(code)) return "Límite de uso de Brave alcanzado (HTTP 429). Espera a que se renueven los créditos gratuitos. " + detail;
+            return "Error de Brave Search (HTTP " + code + "). " + detail;
         }
         if (message.contains("timed out") || message.contains("timeout")) {
             return "La búsqueda en Internet ha agotado el tiempo de espera. Comprueba la conexión y vuelve a intentarlo.";
