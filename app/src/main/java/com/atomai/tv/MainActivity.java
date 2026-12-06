@@ -57,9 +57,10 @@ public class MainActivity extends Activity {
     private static final int REQUEST_AUDIO = 410;
     private static final String KEY_ALIAS = "atom_ai_api_key_v1";
     private static final String PREFS = "atom_ai_secure_settings";
-    private static final String MODEL = "gemini-3.8-flash";
+    private static final String MODEL = "gemini-3.5-flash-lite";
 
     private TextView status, transcript;
+    private AnimatedOrb orb;
     private TextToSpeech tts;
     private SpeechRecognizer recognizer;
     private EditText apiKeyInput;
@@ -82,31 +83,37 @@ public class MainActivity extends Activity {
     private static class AnimatedOrb extends View {
         private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final long started = System.currentTimeMillis();
+        private volatile int mode = 0; // 0 reposo, 1 escucha, 2 piensa, 3 habla, 4 error
         AnimatedOrb(Context context) { super(context); }
+        void setMode(int value) { mode = value; postInvalidate(); }
         @Override protected void onDraw(Canvas canvas) {
             super.onDraw(canvas);
+            float elapsed = System.currentTimeMillis() - started;
             float cx = getWidth() / 2f, cy = getHeight() / 2f;
-            float pulse = 1f + 0.045f * (float)Math.sin((System.currentTimeMillis()-started)/420.0);
+            float speed = mode == 1 ? 250f : mode == 2 ? 520f : mode == 3 ? 155f : 420f;
+            float amplitude = mode == 1 ? .13f : mode == 2 ? .075f : mode == 3 ? .16f : .045f;
+            float pulse = 1f + amplitude * (float)Math.sin(elapsed / speed);
             float radius = Math.min(getWidth(), getHeight()) * 0.34f * pulse;
+            int c1 = mode == 1 ? Color.rgb(90,235,255) : mode == 2 ? Color.rgb(211,125,255) : mode == 3 ? Color.rgb(154,190,255) : mode == 4 ? Color.rgb(255,105,130) : Color.rgb(112,132,255);
+            int c2 = mode == 1 ? Color.rgb(45,150,255) : mode == 2 ? Color.rgb(128,70,220) : mode == 3 ? Color.rgb(180,90,255) : mode == 4 ? Color.rgb(180,45,75) : Color.rgb(92,62,204);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(1.6f);
-            paint.setColor(Color.argb(75, 112, 132, 255));
+            paint.setStrokeWidth(mode == 1 ? 2.8f : 1.6f);
+            paint.setColor(Color.argb(mode == 1 ? 150 : 75, Color.red(c1), Color.green(c1), Color.blue(c1)));
             canvas.drawCircle(cx, cy, radius * 1.48f, paint);
             paint.setStrokeWidth(1f);
-            paint.setColor(Color.argb(42, 185, 112, 255));
+            paint.setColor(Color.argb(65, Color.red(c2), Color.green(c2), Color.blue(c2)));
             canvas.drawCircle(cx, cy, radius * 1.68f, paint);
             paint.setStyle(Paint.Style.FILL);
             paint.setShader(new RadialGradient(cx-radius*.24f, cy-radius*.30f, radius*1.35f,
-                new int[]{Color.rgb(218,224,255), Color.rgb(112,126,255),
-                Color.rgb(92,62,204), Color.argb(0,20,20,70)},
+                new int[]{Color.rgb(238,240,255), c1, c2, Color.argb(0,20,20,70)},
                 new float[]{0f,.25f,.68f,1f}, Shader.TileMode.CLAMP));
             canvas.drawCircle(cx, cy, radius, paint);
             paint.setShader(null);
             paint.setStyle(Paint.Style.STROKE);
-            paint.setStrokeWidth(2.4f);
-            paint.setColor(Color.argb(125, 178, 190, 255));
+            paint.setStrokeWidth(mode == 3 ? 4f : 2.4f);
+            paint.setColor(Color.argb(155, Color.red(c1), Color.green(c1), Color.blue(c1)));
             canvas.drawArc(cx-radius*1.22f, cy-radius*1.22f, cx+radius*1.22f, cy+radius*1.22f,
-                (System.currentTimeMillis()-started)/18f % 360f, 105f, false, paint);
+                elapsed/(mode == 2 ? 9f : 18f) % 360f, mode == 1 ? 145f : 105f, false, paint);
             paint.setStyle(Paint.Style.FILL);
             postInvalidateDelayed(80);
         }
@@ -149,7 +156,7 @@ public class MainActivity extends Activity {
         tagline.setGravity(Gravity.CENTER);
         tagline.setPadding(0, 0, 0, 4);
 
-        View orb = new AnimatedOrb(this);
+        orb = new AnimatedOrb(this);
         orb.setLayoutParams(new LinearLayout.LayoutParams(260, 210));
 
         status = new TextView(this);
@@ -249,6 +256,11 @@ public class MainActivity extends Activity {
                 tts.setLanguage(new Locale("es", "ES"));
                 tts.setSpeechRate(0.90f);
                 ttsReady = true;
+                tts.setOnUtteranceProgressListener(new android.speech.tts.UtteranceProgressListener() {
+                    @Override public void onStart(String utteranceId) { runOnUiThread(() -> orb.setMode(3)); }
+                    @Override public void onDone(String utteranceId) { runOnUiThread(() -> orb.setMode(0)); }
+                    @Override public void onError(String utteranceId) { runOnUiThread(() -> orb.setMode(0)); }
+                });
             }
         });
 
@@ -260,19 +272,19 @@ public class MainActivity extends Activity {
         if (SpeechRecognizer.isRecognitionAvailable(this)) {
             recognizer = SpeechRecognizer.createSpeechRecognizer(this);
             recognizer.setRecognitionListener(new RecognitionListener() {
-                public void onReadyForSpeech(Bundle p) { status.setText("Te escucho…"); }
+                public void onReadyForSpeech(Bundle p) { status.setText("Te escucho…"); orb.setMode(1); }
                 public void onBeginningOfSpeech() { }
                 public void onRmsChanged(float rms) { }
                 public void onBufferReceived(byte[] b) { }
                 public void onEndOfSpeech() {
-                    status.setText("Procesando tu voz…");
+                    status.setText("Procesando tu voz…"); orb.setMode(2);
                     mainHandler.removeCallbacks(speechTimeout);
                     mainHandler.postDelayed(speechTimeout, 12000);
                 }
                 public void onError(int error) {
                     waitingForSpeechResult = false;
                     mainHandler.removeCallbacks(speechTimeout);
-                    status.setText("No he podido escucharte. Comprueba el permiso del micrófono e inténtalo otra vez.");
+                    status.setText("No he podido escucharte. Comprueba el permiso del micrófono e inténtalo otra vez."); orb.setMode(4);
                 }
                 public void onResults(Bundle b) {
                     waitingForSpeechResult = false;
@@ -397,6 +409,7 @@ public class MainActivity extends Activity {
 
     private void askGemini(String question) {
         status.setText("Consultando Gemini…");
+        orb.setMode(2);
         network.execute(() -> {
             HttpURLConnection connection = null;
             try {
@@ -457,12 +470,14 @@ public class MainActivity extends Activity {
                 runOnUiThread(() -> {
                     status.setText(answer);
                     if (ttsReady) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "atom-ai-reply");
+                    else orb.setMode(0);
                 });
             } catch (Exception e) {
                 String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
                 String detail = friendlyError(message);
                 runOnUiThread(() -> {
                     status.setText(detail);
+                    orb.setMode(4);
                     transcript.setText("No se ha podido completar la consulta. Revisa el mensaje de error y vuelve a intentarlo.");
                 });
             } finally {
