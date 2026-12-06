@@ -30,7 +30,7 @@ header{text-align:center;padding:30px 0 4px} .eyebrow{font-size:10px;letter-spac
 <details class="settings" id="settings"><summary>INFORMACIÓN DEL SERVICIO</summary><p>ATOM AI utiliza un servicio de IA de acceso anónimo para responder. No necesitas registrarte, introducir claves API ni añadir una tarjeta. La disponibilidad y los límites dependen del proveedor.</p><div class="note">La búsqueda web utiliza fuentes abiertas; algunas consultas pueden tener resultados limitados.</div></details>
 </main>
 <script>
-const $=id=>document.getElementById(id);let history=[];let busy=false;let modelName=null;let modelCandidates=[];
+const $=id=>document.getElementById(id);let history=[];let modelName=null;let modelCandidates=[];
 $('hint').textContent='Puedes escribir o hablar conmigo. No necesitas configurar una clave.';
 function status(a,b=''){ $('state').textContent=a;$('hint').textContent=b;const t=(a+' '+b).toLowerCase();const orb=$('orb');orb.classList.remove('listening','thinking','speaking','error');if(/escuch|listening|habla ahora/.test(t))orb.classList.add('listening');else if(/pensando|procesando|conectando|enviando|generando/.test(t))orb.classList.add('thinking');else if(/error|no se ha podido|no se pudo|fallo/.test(t))orb.classList.add('error');}
 function bubble(text,who,sources=[]){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;if(sources.length){const wrap=document.createElement('div');wrap.style.cssText='margin-top:12px;padding-top:9px;border-top:1px solid #343d65;font-size:12px';const heading=document.createElement('div');heading.textContent='Fuentes consultadas';heading.style.cssText='font-weight:700;color:#aab4ff;margin-bottom:6px';wrap.appendChild(heading);sources.forEach((source,i)=>{if(!source?.uri)return;const a=document.createElement('a');a.href=source.uri;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(i+1)+'. '+(source.title||source.uri);a.style.cssText='display:block;color:#aebcff;text-decoration:underline;margin:5px 0;overflow-wrap:anywhere';wrap.appendChild(a);});el.appendChild(wrap);}$('chat').appendChild(el);$('chat').scrollTop=$('chat').scrollHeight;}
@@ -99,7 +99,7 @@ async function processQuestionQueue(){
     const weather=await weatherAnswer(q);
     if(weather){
      history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:weather}]});
-     if(history.length>24)history=history.slice(-24);
+     if(history.length>40)history=history.slice(-40);
      bubble(weather,'ai');
      if(voiceEnabled)speak(weather);
      continue;
@@ -150,7 +150,7 @@ function sendPrompt(){
 }
 $('send').addEventListener('click',sendPrompt);
 $('form').addEventListener('submit',e=>{e.preventDefault();sendPrompt();});
-$('clear').onclick=()=>{history=[];$('chat').innerHTML='';status('Nueva conversación','Estoy listo para escucharte.');};
+$('clear').onclick=()=>{history=[];pendingQuestions.length=0;$('chat').innerHTML='';status('Nueva conversación','Estoy listo para escucharte.');};
 let voiceEnabled=false;
 function speak(t){if(!('speechSynthesis'in window)){status('Voz no disponible','Este navegador no ofrece síntesis de voz.');return;}try{const s=window.speechSynthesis;s.cancel();s.resume();const u=new SpeechSynthesisUtterance(t);u.lang='es-ES';u.rate=.94;u.pitch=1;const voices=s.getVoices();const spanish=voices.find(v=>/^es(-|_)/i.test(v.lang)&&/Spain|España|Spanish/i.test(v.name))||voices.find(v=>/^es(-|_)/i.test(v.lang));if(spanish)u.voice=spanish;u.onstart=()=>{$('orb').classList.remove('listening','thinking','error');$('orb').classList.add('speaking');status('ATOM está hablando…','Escucha mi respuesta');};u.onend=()=>{$('orb').classList.remove('speaking');status('ATOM AI','Estoy aquí para ayudarte.');};u.onerror=(e)=>{$('orb').classList.remove('speaking');status('Respuesta recibida, pero no se pudo reproducir la voz',e.error||'Comprueba el sonido y las voces de iOS.');};s.speak(u);}catch(e){status('No se pudo iniciar la voz',e.message||'Comprueba los ajustes de voz del iPhone.');}}
 $('voiceTest').addEventListener('click',()=>{if(!('speechSynthesis'in window)){status('Voz no disponible','Este navegador no ofrece síntesis de voz.');return;}voiceEnabled=true;status('Probando la voz de ATOM…','Deberías escuchar un saludo.');speak('Hola, soy ATOM AI. Ya puedo hablar contigo.');});
@@ -158,7 +158,6 @@ if('speechSynthesis'in window){window.speechSynthesis.onvoiceschanged=()=>window
 let atomListening=false;let atomGotSpeech=false;let atomStopRequested=false;let atomTranscript='';
 function voiceFallback(message){$('mic').textContent='◉  HABLAR';$('mic').disabled=false;$('prompt').focus();status('Dictado directo no disponible',message+' Puedes tocar el micrófono del teclado del iPhone para dictar en el cuadro de texto.');}
 $('mic').onclick=()=>{
- if(busy)return;
  if(window.atomRecognizer&&atomListening){atomStopRequested=true;try{window.atomRecognizer.stop();}catch(e){}return;}
  const SpeechAPI=window.SpeechRecognition||window.webkitSpeechRecognition;
  if(!SpeechAPI){voiceFallback('Esta versión de Safari no ofrece reconocimiento de voz en la página.');return;}
@@ -192,7 +191,7 @@ $('mic').onclick=()=>{
  };
  rec.onend=()=>{
   const transcript=atomTranscript.trim();const stopped=atomStopRequested;
-  atomListening=false;window.atomRecognizer=null;$('mic').textContent='◉  HABLAR';$('mic').disabled=!!busy;
+  atomListening=false;window.atomRecognizer=null;$('mic').textContent='◉  HABLAR';$('mic').disabled=false;
   if(transcript){$('prompt').value=transcript;status('Frase reconocida','Enviando tu pregunta a ATOM…');ask(transcript);}
   else if(!stopped)status('No se ha reconocido ninguna frase','Safari terminó la escucha sin entregar texto. Prueba el dictado del teclado del iPhone.');
   else status('Escucha detenida','No se llegó a reconocer ninguna frase.');
