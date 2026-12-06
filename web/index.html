@@ -36,19 +36,25 @@ function status(a,b=''){ $('state').textContent=a;$('hint').textContent=b;const 
 function bubble(text,who){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;$('chat').appendChild(el);$('chat').scrollTop=$('chat').scrollHeight;}
 function key(){return $('key').value.trim()||localStorage.getItem('atom_gemini_key')||'';}
 $('save').onclick=()=>{const k=$('key').value.trim();if(!k){status('Introduce primero tu clave API.');return;}localStorage.setItem('atom_gemini_key',k);$('key').value='';$('key').placeholder='Clave guardada en este iPhone';$('settings').open=false;status('Clave guardada en este navegador.','Ya puedes conversar con ATOM AI.');};
-async function chooseModel(k){if(modelName)return modelName;modelName='gemini-3.5-flash-lite';return modelName;}
+async function chooseModel(k){
+  if(modelName)return modelName;
+  const r=await fetch('https://generativelanguage.googleapis.com/v1beta/models?pageSize=100',{headers:{'x-goog-api-key':k}});
+  const data=await r.json();
+  if(!r.ok)throw new Error(data.error?.message||('No se pudieron consultar los modelos de Gemini (HTTP '+r.status+').'));
+  const available=(data.models||[]).filter(m=>(m.supportedGenerationMethods||[]).includes('generateContent')).map(m=>m.name.replace(/^models\//,''));
+  const preferred=available.filter(n=>/flash/i.test(n)&&!/(audio|embedding|tts|image|live|thinking)/i.test(n));
+  const candidates=preferred.length?preferred:available.filter(n=>!/(audio|embedding|tts|image|live)/i.test(n));
+  if(!candidates.length)throw new Error('Tu clave API no tiene modelos compatibles con generateContent.');
+  modelName=candidates.sort((a,b)=>{const stableA=/preview|experimental/i.test(a)?1:0,stableB=/preview|experimental/i.test(b)?1:0;return stableA-stableB||b.localeCompare(a);})[0];
+  return modelName;
+}
 async function requestGemini(url,options){
-  const models=['gemini-3.5-flash-lite','gemini-3.8-flash','gemini-3.1-flash-lite'];
-  let lastResponse=null;
-  for(const model of models){
-    const target=url.replace(/\/models\/[^:]+:/, '/models/'+model+':');
-    for(let attempt=0;attempt<2;attempt++){
-      try{lastResponse=await fetch(target,options);}catch(err){throw err;}
-      if(lastResponse.status!==503&&lastResponse.status!==429)return lastResponse;
-      if(attempt===0)await new Promise(resolve=>setTimeout(resolve,900));
-    }
+  let response=await fetch(url,options);
+  if(response.status===429||response.status===503){
+    await new Promise(resolve=>setTimeout(resolve,1200));
+    response=await fetch(url,options);
   }
-  return lastResponse;
+  return response;
 }
 async function ask(q){const k=key();if(!k){status('Configura primero tu clave API de Gemini.');$('settings').open=true;return;}if(busy)return;busy=true;$('send').disabled=$('mic').disabled=true; bubble(q,'user');status('ATOM está pensando…','Conectando con Gemini');try{const model=await chooseModel(k);const contents=history.concat([{role:'user',parts:[{text:q}]}]);const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),35000);let res;try{res=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},body:JSON.stringify({contents,generationConfig:{maxOutputTokens:700,temperature:.7}}),signal:ctl.signal});}catch(err){if(err.name==='AbortError')throw new Error('Gemini ha tardado más de 35 segundos. Prueba de nuevo.');throw err;}finally{clearTimeout(timer);}const data=await res.json();if(!res.ok)throw new Error(data.error?.message||('HTTP '+res.status));const answer=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim();if(!answer)throw new Error('Gemini no ha devuelto texto. Prueba otra vez.');history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:answer}]});if(history.length>16)history=history.slice(-16);bubble(answer,'ai');status('ATOM AI','Respuesta recibida');speak(answer);}catch(e){status('No se ha podido completar la consulta',e.message);bubble('Error: '+e.message,'ai');}finally{busy=false;$('send').disabled=$('mic').disabled=false;}}
 $('form').addEventListener('submit',e=>{e.preventDefault();const q=$('prompt').value.trim();if(q){$('prompt').value='';ask(q);}});
