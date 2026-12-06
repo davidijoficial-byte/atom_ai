@@ -83,8 +83,13 @@ public class MainActivity extends Activity {
         if (waitingForSpeechResult) {
             waitingForSpeechResult = false;
             if (recognizer != null) recognizer.cancel();
-            status.setText("No he recibido la transcripción de voz. Inténtalo otra vez.");
-            transcript.setText("Comprueba que el micrófono funciona y que el servicio de reconocimiento de voz está disponible.");
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                startAudioRecording("El servicio de voz no ha respondido. Activando grabación directa.");
+            } else {
+                status.setText("Necesito permiso para usar el micrófono.");
+                transcript.setText("Concede el permiso de micrófono e inténtalo otra vez.");
+                orb.setMode(4);
+            }
         }
     };
 
@@ -708,6 +713,13 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onDestroy() {
+        recordingAudio = false;
+        if (mediaRecorder != null) {
+            try { mediaRecorder.stop(); } catch (Exception ignored) { }
+            try { mediaRecorder.release(); } catch (Exception ignored) { }
+            mediaRecorder = null;
+        }
+        if (audioFile != null) audioFile.delete();
         if (recognizer != null) recognizer.destroy();
         if (tts != null) { tts.stop(); tts.shutdown(); }
         network.shutdownNow();
