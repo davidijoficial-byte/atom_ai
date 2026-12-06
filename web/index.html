@@ -138,7 +138,7 @@ async function sendRecordedAudio(blob,mime){
     const weather=await weatherAnswer(transcript);
     if(weather){history.push({role:'user',parts:[{text:transcript}]},{role:'model',parts:[{text:weather}]});if(history.length>16)history=history.slice(-16);bubble(weather,'ai');if(voiceEnabled){status('ATOM AI','Pronóstico meteorológico actualizado');speak(weather);}else{status('Pronóstico meteorológico actualizado','Pulsa ACTIVAR / PROBAR VOZ para escuchar la respuesta.');}return;}
     audioStage='consultando información y preparando la respuesta';
-    status('ATOM está buscando y pensando…','Consultando fuentes actualizadas');
+    status('ATOM está pensando…','Preparando tu respuesta');
     const contents=history.concat([{role:'user',parts:[{text:transcript}]}]);
     const answerCtl=new AbortController();
     const answerTimer=setTimeout(()=>answerCtl.abort(),60000);
@@ -146,11 +146,11 @@ async function sendRecordedAudio(blob,mime){
     try{
       answerRes=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
         method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},
-        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres ATOM AI, un asistente útil y actualizado. Para preguntas sobre datos actuales, noticias, deportes, clasificaciones, resultados, precios, horarios, tiempo meteorológico o cualquier información que pueda haber cambiado, utiliza Google Search antes de responder. Si la pregunta depende de la ubicación y no se conoce, pregunta al usuario qué ciudad o localidad desea consultar; no afirmes que no tienes acceso a Internet ni inventes una ubicación. Si la búsqueda falla, explica el problema concreto y no inventes datos. Responde siempre en español y cita las fuentes devueltas por la búsqueda.'}]},contents,tools:[{google_search:{}}],generationConfig:{maxOutputTokens:700,temperature:.4}}),
+        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres ATOM AI, un asistente útil. Responde siempre en español, de forma clara y directa. Esta respuesta de voz no utiliza Google Search: no inventes noticias, resultados deportivos, clasificaciones, precios ni otros datos actuales. Para el tiempo meteorológico, la aplicación consulta un servicio externo por separado. Si el usuario pide otra información que requiera actualidad o verificación web, indícale que la consulte en el chat de texto, que dispone de búsqueda.'}]},contents,generationConfig:{maxOutputTokens:500,temperature:.4}}),
         signal:answerCtl.signal
       });
     }catch(err){
-      if(err.name==='AbortError')throw new Error('La búsqueda o respuesta ha tardado más de 60 segundos. Vuelve a intentarlo.');
+      if(err.name==='AbortError')throw new Error('La respuesta ha tardado más de 60 segundos. Vuelve a intentarlo.');
       throw err;
     }finally{clearTimeout(answerTimer);}
     const data=await answerRes.json();
