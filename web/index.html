@@ -102,7 +102,7 @@ async function sendRecordedAudio(blob,mime){
     const model=await chooseModel(k);
     audioStage='preparando la petición de audio';
     const audioPart={inline_data:{mime_type:mime||'audio/wav',data:base64}};
-    const promptPart={text:'Escucha el audio del usuario y responde en español. Si pide información actualizada (por ejemplo, clasificación de fútbol, resultados, noticias, precios u horarios), utiliza Google Search para comprobarla antes de contestar. No afirmes que careces de acceso a Internet; si la búsqueda falla, explica el error sin inventar datos. Si no se entiende el audio, pide que repita el mensaje.'};
+    const promptPart={text:'Escucha el audio del usuario y responde en español. Resuelve preguntas generales con claridad. Si pide información actualizada (por ejemplo, clasificación de fútbol, resultados, noticias, precios u horarios), explica brevemente que esta consulta de voz no está verificando datos en Internet y sugiere enviarla mediante el chat de texto para consultar fuentes. No inventes datos actuales. Si no se entiende el audio, pide que repita el mensaje.'};
     const contents=history.concat([{role:'user',parts:[promptPart,audioPart]}]);
     const ctl=new AbortController();
     const timer=setTimeout(()=>ctl.abort(),90000);
@@ -112,7 +112,7 @@ async function sendRecordedAudio(blob,mime){
       res=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':k},
-        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres ATOM AI, un asistente útil y actualizado. Usa Google Search para verificar información actual, clasificaciones, resultados, noticias, precios y horarios. No digas que no tienes acceso a Internet ni que eres solo un modelo de texto. Si la búsqueda falla, dilo claramente y no inventes datos. Responde en español y aporta fuentes.'}]},contents,tools:[{google_search:{}}],generationConfig:{maxOutputTokens:500,temperature:.4}}),
+        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres ATOM AI, un asistente útil. Responde en español. En esta petición de voz no tienes búsqueda web habilitada: no inventes clasificaciones, resultados, noticias, precios ni horarios actuales. Si el usuario pide datos actuales, indícale que los consulte mediante el chat de texto, que sí dispone de búsqueda.'}]},contents,generationConfig:{maxOutputTokens:500,temperature:.4}}),
         signal:ctl.signal
       });
     }catch(err){
