@@ -87,8 +87,7 @@ async function sendRecordedAudio(blob,mime){
   if(!blob||blob.size<100){status('No se ha grabado audio suficiente','Habla unos segundos y vuelve a intentarlo.');return;}
   if(busy)return;
   busy=true;$('send').disabled=$('mic').disabled=true;
-  bubble('🎙️ Mensaje de voz','user');
-  status('Enviando mensaje de voz…','Preparando el audio para Gemini');
+  status('Procesando tu mensaje de voz…','Primero transcribo lo que has dicho');
   try{
     audioStage='leyendo la grabación';
     const base64=await new Promise((resolve,reject)=>{
@@ -100,39 +99,57 @@ async function sendRecordedAudio(blob,mime){
     if(!base64)throw new Error('La grabación está vacía. Vuelve a intentarlo.');
     audioStage='seleccionando modelo Gemini';
     const model=await chooseModel(k);
-    audioStage='preparando la petición de audio';
     const audioPart={inline_data:{mime_type:mime||'audio/wav',data:base64}};
-    const promptPart={text:'Escucha el audio del usuario y responde en español. Resuelve preguntas generales con claridad. Si pide información actualizada (por ejemplo, clasificación de fútbol, resultados, noticias, precios u horarios), explica brevemente que esta consulta de voz no está verificando datos en Internet y sugiere enviarla mediante el chat de texto para consultar fuentes. No inventes datos actuales. Si no se entiende el audio, pide que repita el mensaje.'};
-    const contents=history.concat([{role:'user',parts:[promptPart,audioPart]}]);
-    const ctl=new AbortController();
-    const timer=setTimeout(()=>ctl.abort(),90000);
-    let res;
+    const transcribePrompt={text:'Transcribe literalmente el mensaje de voz del usuario en español. Devuelve únicamente la transcripción, sin responder a la pregunta, sin explicaciones ni comentarios. Si no se entiende, devuelve una frase breve indicando que no se ha entendido.'};
+    const transcribeCtl=new AbortController();
+    const transcribeTimer=setTimeout(()=>transcribeCtl.abort(),90000);
+    let transcribeRes;
     try{
-      audioStage='conectando con Gemini';
-      res=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
-        method:'POST',
-        headers:{'Content-Type':'application/json','x-goog-api-key':k},
-        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres ATOM AI, un asistente útil. Responde en español. En esta petición de voz no tienes búsqueda web habilitada: no inventes clasificaciones, resultados, noticias, precios ni horarios actuales. Si el usuario pide datos actuales, indícale que los consulte mediante el chat de texto, que sí dispone de búsqueda.'}]},contents,generationConfig:{maxOutputTokens:500,temperature:.4}}),
-        signal:ctl.signal
+      audioStage='transcribiendo el mensaje de voz';
+      transcribeRes=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},
+        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres un motor de transcripción. Transcribe el audio con precisión en español. Devuelve solo las palabras reconocidas.'}]},contents:[{role:'user',parts:[transcribePrompt,audioPart]}],generationConfig:{maxOutputTokens:300,temperature:0}}),
+        signal:transcribeCtl.signal
       });
     }catch(err){
-      if(err.name==='AbortError')throw new Error('Gemini ha tardado más de 90 segundos en procesar el audio. Prueba con un mensaje más corto o inténtalo de nuevo.');
+      if(err.name==='AbortError')throw new Error('Gemini ha tardado más de 90 segundos en transcribir el audio. Prueba con un mensaje más corto.');
       throw err;
-    }finally{clearTimeout(timer);}
-    audioStage='leyendo la respuesta de Gemini';
-    const data=await res.json();
-    if(!res.ok)throw new Error((data.error?.message||('Gemini HTTP '+res.status))+' · Modelo utilizado: '+(lastGeminiModel||model));
+    }finally{clearTimeout(transcribeTimer);}
+    const transcribeData=await transcribeRes.json();
+    if(!transcribeRes.ok)throw new Error((transcribeData.error?.message||('Gemini HTTP '+transcribeRes.status))+' · Modelo utilizado: '+(lastGeminiModel||model));
+    const transcript=(transcribeData.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim();
+    if(!transcript)throw new Error('No he podido entender el audio. Prueba a hablar más cerca del micrófono.');
+    bubble('🎙️ '+transcript,'user');
+    audioStage='consultando información y preparando la respuesta';
+    status('ATOM está buscando y pensando…','Consultando fuentes actualizadas');
+    const contents=history.concat([{role:'user',parts:[{text:transcript}]}]);
+    const answerCtl=new AbortController();
+    const answerTimer=setTimeout(()=>answerCtl.abort(),60000);
+    let answerRes;
+    try{
+      answerRes=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
+        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},
+        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres ATOM AI, un asistente útil y actualizado. Para preguntas sobre datos actuales, noticias, deportes, clasificaciones, resultados, precios, horarios, tiempo meteorológico o cualquier información que pueda haber cambiado, utiliza Google Search antes de responder. Si la pregunta depende de la ubicación y no se conoce, pregunta al usuario qué ciudad o localidad desea consultar; no afirmes que no tienes acceso a Internet ni inventes una ubicación. Si la búsqueda falla, explica el problema concreto y no inventes datos. Responde siempre en español y cita las fuentes devueltas por la búsqueda.'}]},contents,tools:[{google_search:{}}],generationConfig:{maxOutputTokens:700,temperature:.4}}),
+        signal:answerCtl.signal
+      });
+    }catch(err){
+      if(err.name==='AbortError')throw new Error('La búsqueda o respuesta ha tardado más de 60 segundos. Vuelve a intentarlo.');
+      throw err;
+    }finally{clearTimeout(answerTimer);}
+    const data=await answerRes.json();
+    if(!answerRes.ok)throw new Error((data.error?.message||('Gemini HTTP '+answerRes.status))+' · Modelo utilizado: '+(lastGeminiModel||model));
     const answer=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim();
-    if(!answer)throw new Error('Gemini no ha podido interpretar el audio. Prueba a hablar más cerca del micrófono.');
+    if(!answer)throw new Error('Gemini no ha devuelto una respuesta. Prueba otra vez.');
     const sources=getGrounding(data);
-    history.push({role:'user',parts:[{text:'El usuario ha enviado un mensaje de voz.'}]},{role:'model',parts:[{text:answer}]});
+    history.push({role:'user',parts:[{text:transcript}]},{role:'model',parts:[{text:answer}]});
     if(history.length>16)history=history.slice(-16);
-    bubble(answer,'ai',sources);showSearchSuggestions(data);if(voiceEnabled){status('ATOM AI','Mensaje de voz recibido');speak(answer);}else{status('Respuesta recibida en texto','Pulsa ACTIVAR / PROBAR VOZ para habilitar la voz en Safari.');}
+    bubble(answer,'ai',sources);showSearchSuggestions(data);
+    if(voiceEnabled){status('ATOM AI','Respuesta recibida');speak(answer);}else{status('Respuesta recibida en texto','Pulsa ACTIVAR / PROBAR VOZ para habilitar la voz en Safari.');}
   }catch(e){
     const detail=e?.message||String(e);
     const diagnostic=(e?.name&&e.name!=='Error'?e.name+': ':'')+detail;
-    status('No se ha podido enviar el mensaje de voz',audioStage+' · '+diagnostic);
-    bubble('Error de audio ('+audioStage+'): '+diagnostic,'ai');
+    status('No se ha podido completar el mensaje de voz',audioStage+' · '+diagnostic);
+    bubble('Error de voz ('+audioStage+'): '+diagnostic,'ai');
   }finally{busy=false;$('send').disabled=$('mic').disabled=false;}
 }
 async function stopRecording(){if(!recording)return;recording=false;clearTimeout(recordTimer);const chunks=audioChunks.slice();const rate=audioContext?.sampleRate||44100;try{audioProcessor?.disconnect();audioSource?.disconnect();audioMute?.disconnect();}catch(e){}if(audioStream)audioStream.getTracks().forEach(t=>t.stop());try{await audioContext?.close();}catch(e){}audioProcessor=audioSource=audioMute=audioContext=audioStream=null;audioChunks=[];$('mic').textContent='◉  HABLAR';const blob=encodeWav(chunks,rate);sendRecordedAudio(blob,'audio/wav');}
