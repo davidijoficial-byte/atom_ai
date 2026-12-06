@@ -130,18 +130,26 @@ $('mic').onclick=()=>{
  if(!window.isSecureContext){voiceFallback('Safari necesita una conexión segura HTTPS para acceder al reconocimiento de voz.');return;}
  let rec;
  try{rec=new SpeechAPI();}catch(e){voiceFallback('No se pudo iniciar el reconocimiento de voz.');return;}
- window.atomRecognizer=rec;atomListening=false;atomGotSpeech=false;atomStopRequested=false;atomTranscript='';
+ window.atomRecognizer=rec;atomListening=false;atomGotSpeech=false;atomStopRequested=false;atomTranscript='';if('speechSynthesis'in window)window.speechSynthesis.cancel();
  rec.lang='es-ES';rec.continuous=false;rec.interimResults=true;rec.maxAlternatives=3;
  $('mic').textContent='■  DETENER';status('Preparando el micrófono…','Si Safari solicita permiso, pulsa Permitir.');
  rec.onstart=()=>{atomListening=true;status('Te estoy escuchando…','Habla con claridad. ATOM procesará la frase al terminar.');};
  rec.onresult=e=>{
-  let best='';
-  for(let i=e.resultIndex;i<e.results.length;i++){
-   const result=e.results[i];const text=result?.[0]?.transcript||'';
-   if(text.trim())best=text.trim();
+  const parts=[];
+  for(let i=0;i<e.results.length;i++){
+   const result=e.results[i];
+   const text=(result&&result[0]&&result[0].transcript||'').trim();
+   if(text)parts.push(text);
   }
-  if(best){atomTranscript=best;atomGotSpeech=true;status('Te estoy escuchando…','He detectado voz. Terminando de reconocer la frase…');}
+  const combined=parts.join(' ').replace(/\\s+/g,' ').trim();
+  if(combined){
+   atomTranscript=combined;atomGotSpeech=true;
+   status('Te estoy escuchando…','He captado: '+combined);
+  }
  };
+ rec.onspeechstart=()=>status('Te estoy escuchando…','He detectado tu voz. Sigue hablando.');
+ rec.onspeechend=()=>status('Procesando tu voz…','Estoy convirtiendo lo que has dicho en texto.');
+ rec.onnomatch=()=>status('No he entendido la frase','Habla un poco más despacio y vuelve a intentarlo.');
  rec.onerror=e=>{
   const errors={ 'not-allowed':'Safari ha bloqueado el micrófono. En Ajustes del iPhone > Apps > Safari > Micrófono, permite el acceso y vuelve a probar.', 'service-not-allowed':'El servicio de reconocimiento de voz no está permitido. Comprueba los permisos de Safari.', 'audio-capture':'No se detecta un micrófono disponible.', 'no-speech':'No he detectado voz. Acerca el iPhone y vuelve a intentarlo.', 'network':'Safari no ha podido conectar con el servicio de reconocimiento. Comprueba Internet y vuelve a probar.', 'language-not-supported':'El reconocimiento en español no está disponible en este momento.', 'aborted':'La escucha se ha detenido.' };
   const msg=errors[e.error]||('Error de reconocimiento: '+(e.error||'desconocido')+'.');
