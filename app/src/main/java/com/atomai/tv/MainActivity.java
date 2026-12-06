@@ -357,7 +357,7 @@ public class MainActivity extends Activity {
             System.arraycopy(iv, 0, combined, 0, iv.length);
             System.arraycopy(encrypted, 0, combined, iv.length, encrypted.length);
             getPreferences(MODE_PRIVATE).edit()
-                .putString("gemini_key", Base64.encodeToString(combined, Base64.NO_WRAP))
+                .putString("brave_key", Base64.encodeToString(combined, Base64.NO_WRAP))
                 .apply();
             apiKeyInput.setText("");
             apiKeyInput.setHint("Clave guardada de forma cifrada");
@@ -370,7 +370,7 @@ public class MainActivity extends Activity {
     }
 
     private String readApiKey() throws Exception {
-        String stored = getPreferences(MODE_PRIVATE).getString("gemini_key", null);
+        String stored = getPreferences(MODE_PRIVATE).getString("brave_key", null);
         if (stored == null) return null;
         byte[] combined = Base64.decode(stored, Base64.NO_WRAP);
         byte[] iv = new byte[12];
@@ -395,7 +395,7 @@ public class MainActivity extends Activity {
             stopAudioRecording();
             return;
         }
-        if (getPreferences(MODE_PRIVATE).getString("gemini_key", null) == null) {
+        if (getPreferences(MODE_PRIVATE).getString("brave_key", null) == null) {
             status.setText("Primero introduce y guarda tu clave API de Brave Search.");
             apiKeyInput.requestFocus();
             return;
@@ -422,126 +422,6 @@ public class MainActivity extends Activity {
             mainHandler.removeCallbacks(speechTimeout);
             status.setText("No se pudo iniciar el reconocimiento de voz. Vuelve a intentarlo."); orb.setMode(4);
         }
-    }
-
-    private void startAudioRecording(String message) {
-        if (recordingAudio || requestInProgress) return;
-        try {
-            if (recognizer != null) recognizer.cancel();
-            audioFile = File.createTempFile("atom_voice_", ".aac", getCacheDir());
-            mediaRecorder = new MediaRecorder();
-            mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC);
-            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS);
-            mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
-            mediaRecorder.setAudioSamplingRate(16000);
-            mediaRecorder.setAudioEncodingBitRate(64000);
-            mediaRecorder.setOutputFile(audioFile.getAbsolutePath());
-            mediaRecorder.prepare();
-            mediaRecorder.start();
-            recordingAudio = true;
-            micButton.setText("■  DETENER");
-            status.setText("Te estoy escuchando…");
-            transcript.setText(message + " Habla y pulsa DETENER cuando termines.");
-            orb.setMode(1);
-            mainHandler.postDelayed(() -> {
-                if (recordingAudio) stopAudioRecording();
-            }, 30000);
-        } catch (Exception e) {
-            recordingAudio = false;
-            if (mediaRecorder != null) {
-                try { mediaRecorder.release(); } catch (Exception ignored) { }
-                mediaRecorder = null;
-            }
-            micButton.setText("◉   HABLAR CON ATOM");
-            status.setText("No se pudo activar el micrófono. Comprueba el permiso y la conexión del micrófono.");
-            orb.setMode(4);
-            if (audioFile != null) audioFile.delete();
-        }
-    }
-
-    private void stopAudioRecording() {
-        if (!recordingAudio) return;
-        recordingAudio = false;
-        boolean valid = false;
-        try {
-            mediaRecorder.stop();
-            valid = audioFile != null && audioFile.exists() && audioFile.length() > 1000;
-        } catch (Exception ignored) {
-            status.setText("No se ha grabado audio suficiente. Inténtalo otra vez.");
-            orb.setMode(4);
-        } finally {
-            if (mediaRecorder != null) {
-                try { mediaRecorder.reset(); } catch (Exception ignored) { }
-                try { mediaRecorder.release(); } catch (Exception ignored) { }
-                mediaRecorder = null;
-            }
-            micButton.setText("◉   HABLAR CON ATOM");
-        }
-        if (valid) status.setText("El reconocimiento de voz no está disponible en este dispositivo. Prueba el dictado del teclado o escribe tu pregunta."); orb.setMode(4);
-        else if (audioFile != null) audioFile.delete();
-    }
-
-    private void askGeminiAudio(File file) {
-        if (requestInProgress) return;
-        requestInProgress = true;
-        micButton.setEnabled(false);
-        sendButton.setEnabled(false);
-        status.setText("Procesando tu voz con Gemini…");
-        transcript.setText("Estoy convirtiendo tu mensaje de voz en una respuesta.");
-        orb.setMode(2);
-        network.execute(() -> {
-            try {
-                String apiKey = readApiKey();
-                if (apiKey == null || apiKey.isEmpty()) throw new Exception("MISSING_KEY");
-                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-                try (FileInputStream input = new FileInputStream(file)) {
-                    byte[] buffer = new byte[4096];
-                    int count;
-                    while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
-                }
-                String encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
-                JSONObject audioPart = new JSONObject()
-                    .put("inlineData", new JSONObject().put("mimeType", "audio/aac").put("data", encoded));
-                JSONArray parts = new JSONArray()
-                    .put(new JSONObject().put("text", "Escucha este audio en español. Transcribe mentalmente lo que pide el usuario y responde directamente. Si no se entiende, pide que lo repita."))
-                    .put(audioPart);
-                JSONObject userMessage = new JSONObject().put("role", "user").put("parts", parts);
-                JSONArray contents = new JSONArray();
-                synchronized (conversation) {
-                    for (int i = 0; i < conversation.length(); i++) contents.put(conversation.getJSONObject(i));
-                }
-                contents.put(userMessage);
-                JSONObject body = new JSONObject().put("contents", contents)
-                    .put("generationConfig", new JSONObject().put("maxOutputTokens", 700));
-                JSONObject response = generateGemini(body, apiKey);
-                JSONArray candidates = response.optJSONArray("candidates");
-                if (candidates == null || candidates.length() == 0) throw new Exception("NO_CANDIDATE");
-                JSONArray responseParts = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts");
-                StringBuilder answerBuilder = new StringBuilder();
-                for (int i = 0; i < responseParts.length(); i++) answerBuilder.append(responseParts.getJSONObject(i).optString("text", ""));
-                String answer = answerBuilder.toString().trim();
-                if (answer.isEmpty()) throw new Exception("EMPTY_RESPONSE");
-                synchronized (conversation) {
-                    conversation.put(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", "[Mensaje de voz]"))));
-                    conversation.put(new JSONObject().put("role", "model").put("parts", new JSONArray().put(new JSONObject().put("text", answer))));
-                    while (conversation.length() > 12) conversation.remove(0);
-                }
-                runOnUiThread(() -> {
-                    transcript.setText("Mensaje de voz recibido");
-                    status.setText(answer);
-                    orb.setMode(3);
-                    if (ttsReady) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "atom-ai-reply");
-                    else orb.setMode(0);
-                });
-            } catch (Exception e) {
-                String detail = friendlyError(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
-                runOnUiThread(() -> { status.setText(detail); transcript.setText("No se ha podido procesar tu mensaje de voz. Puedes intentarlo de nuevo o escribirlo."); orb.setMode(4); });
-            } finally {
-                if (file != null) file.delete();
-                requestInProgress = false;
-                runOnUiThread(() -> { micButton.setEnabled(true); sendButton.setEnabled(true); });
-            }
-        });
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
@@ -635,47 +515,6 @@ public class MainActivity extends Activity {
         });
     }
 
-    private JSONObject generateGemini(JSONObject body, String apiKey) throws Exception {
-        String[] models = new String[]{MODEL, "gemini-3.8-flash"};
-        String lastError = "No se pudo conectar con Gemini.";
-        for (String model : models) {
-            for (int attempt = 0; attempt < 3; attempt++) {
-                HttpURLConnection connection = null;
-                try {
-                    URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
-                    connection = (HttpURLConnection) url.openConnection();
-                    connection.setRequestMethod("POST");
-                    connection.setConnectTimeout(10000);
-                    connection.setReadTimeout(25000);
-                    connection.setDoOutput(true);
-                    connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-                    connection.setRequestProperty("x-goog-api-key", apiKey);
-                    byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
-                    try (OutputStream out = connection.getOutputStream()) { out.write(payload); }
-                    int code = connection.getResponseCode();
-                    InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
-                    String responseText = readStream(stream);
-                    if (code >= 200 && code < 300) return new JSONObject(responseText);
-                    lastError = "HTTP " + code + ": " + responseText;
-                    if (code == 404) break;
-                    if (code == 429 || code == 503) {
-                        if (attempt < 2) {
-                            try { Thread.sleep(700L * (attempt + 1)); } catch (InterruptedException interrupted) {
-                                Thread.currentThread().interrupt();
-                                throw new Exception("La solicitud fue cancelada.");
-                            }
-                            continue;
-                        }
-                    }
-                    throw new Exception(lastError);
-                } finally {
-                    if (connection != null) connection.disconnect();
-                }
-            }
-        }
-        throw new Exception(lastError);
-    }
-
     private String friendlyError(String message) {
         if ("MISSING_KEY".equals(message)) return "Configura primero tu clave API de Brave Search.";
         if (message.startsWith("BRAVE_HTTP ")) {\n            int separator = message.indexOf(": ");\n            String code = separator > 0 ? message.substring(11, separator) : message.substring(11);\n            String raw = separator > 0 ? message.substring(separator + 2) : "";\n            if ("401".equals(code) || "403".equals(code)) return "Brave no acepta la clave API (HTTP " + code + "). Comprueba que sea correcta.";\n            if ("429".equals(code)) return "Se ha alcanzado el límite gratuito de Brave. No se realizará ningún cargo automático; espera a que se renueven los créditos.";\n            return "Error de Brave Search (HTTP " + code + "). " + raw;\n        }\n        if (message.startsWith("HTTP ")) {
@@ -704,7 +543,7 @@ public class MainActivity extends Activity {
         if (message.contains("Unable to resolve host") || message.contains("UnknownHost")) {
             return "El televisor no puede acceder a Internet o resolver el servidor de búsqueda. Comprueba la conexión Wi-Fi.";
         }
-        if (message.contains("CLEARTEXT")) return "La conexión segura con Gemini ha sido bloqueada por Android.";
+        if (message.contains("CLEARTEXT")) return "La conexión segura con Brave ha sido bloqueada por Android.";
         if (message.contains("Keystore") || message.contains("keystore") || message.contains("AEADBadTag")) {
             return "No se puede descifrar la clave guardada. Vuelve a introducir tu clave de Brave y pulsa GUARDAR CLAVE.";
         }
