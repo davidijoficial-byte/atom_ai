@@ -51,26 +51,70 @@ async function weatherAnswer(q){
  for(let i=0;i<Math.min(3,days.time.length);i++){const date=new Date(days.time[i]+'T12:00:00');const label=i===0?'Hoy':i===1?'Mañana':date.toLocaleDateString('es-ES',{weekday:'long'});lines.push(label+': '+weatherCode(days.weather_code[i])+', '+Math.round(days.temperature_2m_min[i])+'–'+Math.round(days.temperature_2m_max[i])+' °C, probabilidad de lluvia '+(days.precipitation_probability_max[i]??'sin dato')+' %.');}
  return lines.join('\\n');
 }
+const webSearchCache=new Map();
+let lastGdeltSearchAt=0;
 async function searchWeb(q){
+ const key=(q||'').trim().toLowerCase();
+ const cached=webSearchCache.get(key);
+ if(cached&&Date.now()-cached.time<300000)return cached.results;
  const results=[];
- const tasks=await Promise.allSettled([
-  fetch('https://api.duckduckgo.com/?q='+encodeURIComponent(q)+'&format=json&no_redirect=1&no_html=1').then(r=>{if(!r.ok)throw new Error('DuckDuckGo');return r.json();}),
-  fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch='+encodeURIComponent(q)+'&utf8=1&format=json&origin=*&srlimit=5').then(r=>{if(!r.ok)throw new Error('Wikipedia');return r.json();})
- ]);
- if(tasks[0].status==='fulfilled'){
-  const d=tasks[0].value;
-  if(d.AbstractText)results.push({title:d.Heading||'Resumen',url:d.AbstractURL||'',text:d.AbstractText});
-  const walk=items=>{for(const item of (items||[])){if(item.Text&&item.FirstURL)results.push({title:item.Text.split(' - ')[0],url:item.FirstURL,text:item.Text});if(item.Topics)walk(item.Topics);}};
+ const tasks=[];
+ // Instant answers and related links from DuckDuckGo (Spanish locale).
+ tasks.push(fetch('https://api.duckduckgo.com/?q='+encodeURIComponent(q)+'&format=json&no_redirect=1&no_html=1&kl=es-es')
+  .then(r=>{if(!r.ok)throw new Error('DuckDuckGo');return r.json();}));
+ // Search Spanish Wikipedia first, then English Wikipedia for wider coverage.
+ for(const lang of ['es','en']){
+  tasks.push(fetch('https://'+lang+'.wikipedia.org/w/api.php?action=query&list=search&srsearch='+encodeURIComponent(q)+'&utf8=1&format=json&origin=*&srlimit=4')
+   .then(r=>{if(!r.ok)throw new Error('Wikipedia '+lang);return r.json();}));
+ }
+ // GDELT provides current news from monitored publishers worldwide, without an API key.
+ // Respect its public rate limit: at most one request every five seconds.
+ const now=Date.now();
+ if(now-lastGdeltSearchAt>=5500){
+  lastGdeltSearchAt=now;
+  const url='https://api.gdeltproject.org/api/v2/doc/doc?query='+encodeURIComponent(q.slice(0,350))+'&mode=ArtList&format=json&maxrecords=8&timespan=3m&sort=HybridRel';
+  tasks.push(fetch(url).then(async r=>{
+   if(!r.ok)throw new Error('Noticias (HTTP '+r.status+')');
+   const type=r.headers.get('content-type')||'';
+   const body=await r.text();
+   if(!type.includes('json')&&!body.trim().startsWith('{'))throw new Error('Respuesta no JSON de noticias');
+   return JSON.parse(body);
+  }));
+ }
+ const settled=await Promise.allSettled(tasks);
+ const ddg=settled[0];
+ if(ddg.status==='fulfilled'){
+  const d=ddg.value;
+  if(d.AbstractText)results.push({title:d.Heading||'Resumen de DuckDuckGo',url:d.AbstractURL||'',text:d.AbstractText,source:'DuckDuckGo'});
+  const walk=items=>{for(const item of(items||[])){if(item.Text&&item.FirstURL)results.push({title:item.Text.split(' - ')[0],url:item.FirstURL,text:item.Text,source:'DuckDuckGo'});if(item.Topics)walk(item.Topics);}};
   walk(d.RelatedTopics);
  }
- if(tasks[1].status==='fulfilled'){
-  for(const p of (tasks[1].value.query?.search||[])){
+ for(let i=1;i<=2;i++){
+  const item=settled[i];
+  if(item.status!=='fulfilled')continue;
+  const lang=i===1?'es':'en';
+  for(const p of(item.value.query?.search||[])){
    const clean=(p.snippet||'').replace(/<[^>]*>/g,' ').replace(/&quot;/g,'"').replace(/&#039;/g,"'");
-   results.push({title:p.title,url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(p.title.replace(/ /g,'_')),text:clean});
+   results.push({title:p.title,url:'https://'+lang+'.wikipedia.org/wiki/'+encodeURIComponent(p.title.replace(/ /g,'_')),text:clean,source:'Wikipedia ('+lang.toUpperCase()+')'});
+  }
+ }
+ const newsTask=settled[3];
+ if(newsTask?.status==='fulfilled'){
+  for(const a of(newsTask.value.articles||[])){
+   if(!a.url)continue;
+   const date=a.seendate?String(a.seendate).replace(/(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z/,'$3/$2/$1 $4:$5 UTC'):'';
+   results.push({title:a.title||a.domain||'Noticia',url:a.url,text:[a.domain,date?'Fecha: '+date:'',a.sourcecountry?'País: '+a.sourcecountry:''].filter(Boolean).join(' · '),source:'Noticias · GDELT',date});
   }
  }
  const seen=new Set();
- return results.filter(x=>{const k=x.url||x.title;if(seen.has(k))return false;seen.add(k);return true;}).slice(0,8);
+ const unique=results.filter(x=>{
+  const k=(x.url||x.title||'').toLowerCase();
+  if(!k||seen.has(k))return false;
+  seen.add(k);return true;
+ }).slice(0,14);
+ webSearchCache.set(key,{time:Date.now(),results:unique});
+ if(webSearchCache.size>30)webSearchCache.delete(webSearchCache.keys().next().value);
+ return unique;
 }
 const pendingQuestions=[];
 let queueRunning=false;
