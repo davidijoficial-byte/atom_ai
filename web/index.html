@@ -135,6 +135,8 @@ async function sendRecordedAudio(blob,mime){
     const transcript=(transcribeData.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim();
     if(!transcript)throw new Error('No he podido entender el audio. Prueba a hablar más cerca del micrófono.');
     bubble('🎙️ '+transcript,'user');
+    const weather=await weatherAnswer(transcript);
+    if(weather){history.push({role:'user',parts:[{text:transcript}]},{role:'model',parts:[{text:weather}]});if(history.length>16)history=history.slice(-16);bubble(weather,'ai');if(voiceEnabled){status('ATOM AI','Pronóstico meteorológico actualizado');speak(weather);}else{status('Pronóstico meteorológico actualizado','Pulsa ACTIVAR / PROBAR VOZ para escuchar la respuesta.');}return;}
     audioStage='consultando información y preparando la respuesta';
     status('ATOM está buscando y pensando…','Consultando fuentes actualizadas');
     const contents=history.concat([{role:'user',parts:[{text:transcript}]}]);
