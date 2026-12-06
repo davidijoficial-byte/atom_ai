@@ -225,7 +225,7 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         root.addView(saveButton);
         root.addView(micButton);
-        setContentView(root);
+        ScrollView screen = new ScrollView(this);\n        screen.setFillViewport(true);\n        screen.setBackgroundColor(Color.rgb(7, 9, 22));\n        screen.addView(root);\n        setContentView(screen);
 
         tts = new TextToSpeech(this, result -> {
             if (result == TextToSpeech.SUCCESS) {
