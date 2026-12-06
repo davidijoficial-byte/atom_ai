@@ -145,7 +145,7 @@ function sendPrompt(){
  const field=$('prompt');const q=field.value.trim();
  if(!q)return;
  field.value='';
- field.blur();
+ field.dispatchEvent(new Event('input',{bubbles:true}));
  ask(q);
 }
 $('send').addEventListener('click',sendPrompt);
@@ -192,7 +192,7 @@ $('mic').onclick=()=>{
  rec.onend=()=>{
   const transcript=atomTranscript.trim();const stopped=atomStopRequested;
   atomListening=false;window.atomRecognizer=null;$('mic').textContent='◉  HABLAR';$('mic').disabled=false;
-  if(transcript){$('prompt').value=transcript;status('Frase reconocida','Enviando tu pregunta a ATOM…');ask(transcript);}
+  if(transcript){$('prompt').value='';$('prompt').dispatchEvent(new Event('input',{bubbles:true}));status('Frase reconocida','Enviando tu pregunta a ATOM…');ask(transcript);}
   else if(!stopped)status('No se ha reconocido ninguna frase','Safari terminó la escucha sin entregar texto. Prueba el dictado del teclado del iPhone.');
   else status('Escucha detenida','No se llegó a reconocer ninguna frase.');
  };
