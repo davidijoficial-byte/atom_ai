@@ -150,7 +150,7 @@ async function processQuestionQueue(){
     }
     const sources=await searchWeb(q);
     status('ATOM está pensando…',pendingQuestions.length?'Hay más mensajes esperando':'Conectando con el servicio gratuito');
-    const sourceText=sources.length?sources.map((x,i)=>(i+1)+'. '+x.title+'\\n'+x.text+'\\nURL: '+x.url).join('\\n\\n'):'No se han encontrado extractos de búsqueda. Responde usando tu conocimiento e indica si la información puede estar desactualizada.';
+    const sourceText=sources.length?sources.map((x,i)=>(i+1)+'. '+x.title+'\\nFuente: '+(x.source||'Internet')+(x.date?'\\nFecha: '+x.date:'')+'\\n'+(x.text||'')+'\\nURL: '+x.url).join('\\n\\n'):'No se han encontrado resultados web verificables. No afirmes que has consultado fuentes. Responde con tu conocimiento e indica claramente que no has podido verificar la información en Internet.';
     const messages=[
      {role:'system',content:'Eres ATOM AI, un asistente conversacional en español. Mantén el hilo de toda la conversación, recuerda los mensajes anteriores y responde a seguimientos como «¿por qué?», «amplía eso» o «¿y en mi caso?» usando el contexto. Responde de forma natural, clara y útil. Usa los resultados web proporcionados como contexto, no inventes datos y distingue lo confirmado de lo incierto. Si las fuentes no bastan, dilo. No afirmes haber buscado en toda Internet.'},
      ...history.map(m=>({role:m.role==='model'?'assistant':m.role,content:m.parts?.map(p=>p.text||'').join('')||''})),
