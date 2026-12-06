@@ -423,10 +423,10 @@ public class MainActivity extends Activity {
         if (recordingAudio || requestInProgress) return;
         try {
             if (recognizer != null) recognizer.cancel();
-            audioFile = File.createTempFile("atom_voice_", ".m4a", getCacheDir());
+            audioFile = File.createTempFile("atom_voice_", ".aac", getCacheDir());
             mediaRecorder = new MediaRecorder();
             mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC);
-            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.AAC_ADTS);
             mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
             mediaRecorder.setAudioSamplingRate(16000);
             mediaRecorder.setAudioEncodingBitRate(64000);
@@ -496,7 +496,7 @@ public class MainActivity extends Activity {
                 }
                 String encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
                 JSONObject audioPart = new JSONObject()
-                    .put("inlineData", new JSONObject().put("mimeType", "audio/mp4").put("data", encoded));
+                    .put("inlineData", new JSONObject().put("mimeType", "audio/aac").put("data", encoded));
                 JSONArray parts = new JSONArray()
                     .put(new JSONObject().put("text", "Escucha este audio en español. Transcribe mentalmente lo que pide el usuario y responde directamente. Si no se entiende, pide que lo repita."))
                     .put(audioPart);
