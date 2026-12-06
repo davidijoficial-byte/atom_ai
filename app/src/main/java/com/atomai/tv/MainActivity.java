@@ -280,7 +280,6 @@ public class MainActivity extends Activity {
                 JSONObject body = new JSONObject();
                 body.put("contents", conversation);
                 body.put("generationConfig", new JSONObject()
-                    .put("temperature", 0.7)
                     .put("maxOutputTokens", 700));
 
                 URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent");
