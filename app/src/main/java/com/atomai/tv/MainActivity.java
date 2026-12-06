@@ -520,7 +520,8 @@ public class MainActivity extends Activity {
             if ("401".equals(code) || "403".equals(code)) return "Brave no acepta la clave API (HTTP " + code + "). Comprueba que sea correcta.";
             if ("429".equals(code)) return "Se ha alcanzado el límite gratuito de Brave. No se realizará ningún cargo automático; espera a que se renueven los créditos.";
             return "Error de Brave Search (HTTP " + code + "). " + raw;
-        }\n        if (message.startsWith("HTTP ")) {
+        }
+        if (message.startsWith("HTTP ")) {
             int separator = message.indexOf(": ");
             String code = separator > 0 ? message.substring(5, separator) : message.substring(5);
             String raw = separator > 0 ? message.substring(separator + 2) : "";
