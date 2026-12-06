@@ -78,6 +78,7 @@ async function requestGemini(url,options){
         if(response.status!==429&&response.status!==503&&response.status!==404)return response;
         break;
       }catch(err){
+        if(err?.name==='AbortError')throw err;
         lastNetworkError=err;
         if(attempt===0)await new Promise(resolve=>setTimeout(resolve,900));
       }
@@ -121,7 +122,7 @@ async function sendRecordedAudio(blob,mime){
     const promptPart={text:'Escucha el audio del usuario y responde en español. Si pide información actualizada (por ejemplo, clasificación de fútbol, resultados, noticias, precios u horarios), utiliza Google Search para comprobarla antes de contestar. No afirmes que careces de acceso a Internet; si la búsqueda falla, explica el error sin inventar datos. Si no se entiende el audio, pide que repita el mensaje.'};
     const contents=history.concat([{role:'user',parts:[promptPart,audioPart]}]);
     const ctl=new AbortController();
-    const timer=setTimeout(()=>ctl.abort(),60000);
+    const timer=setTimeout(()=>ctl.abort(),90000);
     let res;
     try{
       audioStage='conectando con Gemini';
@@ -132,7 +133,7 @@ async function sendRecordedAudio(blob,mime){
         signal:ctl.signal
       });
     }catch(err){
-      if(err.name==='AbortError')throw new Error('Gemini ha tardado más de 45 segundos en procesar el audio. Prueba con un mensaje más corto o inténtalo de nuevo.');
+      if(err.name==='AbortError')throw new Error('Gemini ha tardado más de 90 segundos en procesar el audio. Prueba con un mensaje más corto o inténtalo de nuevo.');
       throw err;
     }finally{clearTimeout(timer);}
     audioStage='leyendo la respuesta de Gemini';
