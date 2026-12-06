@@ -152,7 +152,8 @@ public class MainActivity extends Activity {
         transcript.setTextColor(Color.rgb(174, 183, 210));
         transcript.setTextSize(17);
         transcript.setGravity(Gravity.CENTER);
-        transcript.setPadding(0, 0, 0, 12);\n        transcript.setMinHeight(44);
+        transcript.setPadding(0, 0, 0, 12);
+        transcript.setMinHeight(44);
 
         apiKeyInput = new EditText(this);
         apiKeyInput.setSingleLine(true);
@@ -225,7 +226,11 @@ public class MainActivity extends Activity {
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT));
         root.addView(saveButton);
         root.addView(micButton);
-        ScrollView screen = new ScrollView(this);\n        screen.setFillViewport(true);\n        screen.setBackgroundColor(Color.rgb(7, 9, 22));\n        screen.addView(root);\n        setContentView(screen);
+        ScrollView screen = new ScrollView(this);
+        screen.setFillViewport(true);
+        screen.setBackgroundColor(Color.rgb(7, 9, 22));
+        screen.addView(root);
+        setContentView(screen);
 
         tts = new TextToSpeech(this, result -> {
             if (result == TextToSpeech.SUCCESS) {
@@ -326,7 +331,15 @@ public class MainActivity extends Activity {
         return new String(cipher.doFinal(encrypted), StandardCharsets.UTF_8);
     }
 
-    private void sendTypedMessage() {\n        String question = messageInput.getText().toString().trim();\n        if (question.isEmpty()) return;\n        messageInput.setText("");\n        transcript.setText("Tú: " + question);\n        askGemini(question);\n    }\n\n    private void listen() {
+    private void sendTypedMessage() {
+        String question = messageInput.getText().toString().trim();
+        if (question.isEmpty()) return;
+        messageInput.setText("");
+        transcript.setText("Tú: " + question);
+        askGemini(question);
+    }
+
+    private void listen() {
         if (getPreferences(MODE_PRIVATE).getString("gemini_key", null) == null) {
             status.setText("Primero introduce y guarda tu clave API de Gemini.");
             apiKeyInput.requestFocus();
@@ -439,7 +452,13 @@ public class MainActivity extends Activity {
         });
     }
 
-    private void conversationSafeRemoveLastUser() {\n        synchronized (conversation) {\n            if (conversation.length() > 0) conversation.remove(conversation.length() - 1);\n        }\n    }\n\n    private String readStream(InputStream stream) throws Exception {
+    private void conversationSafeRemoveLastUser() {
+        synchronized (conversation) {
+            if (conversation.length() > 0) conversation.remove(conversation.length() - 1);
+        }
+    }
+
+    private String readStream(InputStream stream) throws Exception {
         if (stream == null) return "";
         StringBuilder text = new StringBuilder();
         try (BufferedReader reader = new BufferedReader(new InputStreamReader(stream, StandardCharsets.UTF_8))) {
