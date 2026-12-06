@@ -28,6 +28,7 @@ import android.graphics.Paint;
 import android.graphics.RadialGradient;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.media.MediaRecorder;
 import android.security.keystore.KeyGenParameterSpec;
 import android.security.keystore.KeyProperties;
 import android.util.Base64;
@@ -36,6 +37,9 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -71,6 +75,10 @@ public class MainActivity extends Activity {
     private final JSONArray conversation = new JSONArray();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean waitingForSpeechResult = false;
+    private MediaRecorder mediaRecorder;
+    private File audioFile;
+    private boolean recordingAudio = false;
+    private boolean requestInProgress = false;
     private final Runnable speechTimeout = () -> {
         if (waitingForSpeechResult) {
             waitingForSpeechResult = false;
@@ -284,7 +292,11 @@ public class MainActivity extends Activity {
                 public void onError(int error) {
                     waitingForSpeechResult = false;
                     mainHandler.removeCallbacks(speechTimeout);
-                    status.setText("No he podido escucharte. Comprueba el permiso del micrófono e inténtalo otra vez."); orb.setMode(4);
+                    if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+                        startAudioRecording("El reconocimiento de voz de Android no está disponible. Usaré el micrófono directamente.");
+                    } else {
+                        status.setText("Necesito permiso para usar el micrófono."); orb.setMode(4);
+                    }
                 }
                 public void onResults(Bundle b) {
                     waitingForSpeechResult = false;
@@ -374,13 +386,17 @@ public class MainActivity extends Activity {
     }
 
     private void listen() {
+        if (recordingAudio) {
+            stopAudioRecording();
+            return;
+        }
         if (getPreferences(MODE_PRIVATE).getString("gemini_key", null) == null) {
             status.setText("Primero introduce y guarda tu clave API de Gemini.");
             apiKeyInput.requestFocus();
             return;
         }
         if (recognizer == null) {
-            status.setText("El reconocimiento de voz no está disponible en este dispositivo.");
+            startAudioRecording("Este dispositivo no incluye reconocimiento de voz. Usaré el micrófono directamente.");
             return;
         }
         if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
@@ -394,7 +410,133 @@ public class MainActivity extends Activity {
         waitingForSpeechResult = true;
         mainHandler.removeCallbacks(speechTimeout);
         mainHandler.postDelayed(speechTimeout, 20000);
-        recognizer.startListening(intent);
+        try {
+            recognizer.startListening(intent);
+        } catch (Exception e) {
+            waitingForSpeechResult = false;
+            mainHandler.removeCallbacks(speechTimeout);
+            startAudioRecording("No se pudo iniciar el reconocimiento de voz. Usaré el micrófono directamente.");
+        }
+    }
+
+    private void startAudioRecording(String message) {
+        if (recordingAudio || requestInProgress) return;
+        try {
+            if (recognizer != null) recognizer.cancel();
+            audioFile = File.createTempFile("atom_voice_", ".m4a", getCacheDir());
+            mediaRecorder = new MediaRecorder();
+            mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC);
+            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
+            mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
+            mediaRecorder.setAudioSamplingRate(16000);
+            mediaRecorder.setAudioEncodingBitRate(64000);
+            mediaRecorder.setOutputFile(audioFile.getAbsolutePath());
+            mediaRecorder.prepare();
+            mediaRecorder.start();
+            recordingAudio = true;
+            micButton.setText("■  DETENER");
+            status.setText("Te estoy escuchando…");
+            transcript.setText(message + " Habla y pulsa DETENER cuando termines.");
+            orb.setMode(1);
+            mainHandler.postDelayed(() -> {
+                if (recordingAudio) stopAudioRecording();
+            }, 30000);
+        } catch (Exception e) {
+            recordingAudio = false;
+            if (mediaRecorder != null) {
+                try { mediaRecorder.release(); } catch (Exception ignored) { }
+                mediaRecorder = null;
+            }
+            micButton.setText("◉   HABLAR CON ATOM");
+            status.setText("No se pudo activar el micrófono. Comprueba el permiso y la conexión del micrófono.");
+            orb.setMode(4);
+            if (audioFile != null) audioFile.delete();
+        }
+    }
+
+    private void stopAudioRecording() {
+        if (!recordingAudio) return;
+        recordingAudio = false;
+        boolean valid = false;
+        try {
+            mediaRecorder.stop();
+            valid = audioFile != null && audioFile.exists() && audioFile.length() > 1000;
+        } catch (Exception ignored) {
+            status.setText("No se ha grabado audio suficiente. Inténtalo otra vez.");
+            orb.setMode(4);
+        } finally {
+            if (mediaRecorder != null) {
+                try { mediaRecorder.reset(); } catch (Exception ignored) { }
+                try { mediaRecorder.release(); } catch (Exception ignored) { }
+                mediaRecorder = null;
+            }
+            micButton.setText("◉   HABLAR CON ATOM");
+        }
+        if (valid) askGeminiAudio(audioFile);
+        else if (audioFile != null) audioFile.delete();
+    }
+
+    private void askGeminiAudio(File file) {
+        if (requestInProgress) return;
+        requestInProgress = true;
+        micButton.setEnabled(false);
+        sendButton.setEnabled(false);
+        status.setText("Procesando tu voz con Gemini…");
+        transcript.setText("Estoy convirtiendo tu mensaje de voz en una respuesta.");
+        orb.setMode(2);
+        network.execute(() -> {
+            try {
+                String apiKey = readApiKey();
+                if (apiKey == null || apiKey.isEmpty()) throw new Exception("MISSING_KEY");
+                ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+                try (FileInputStream input = new FileInputStream(file)) {
+                    byte[] buffer = new byte[4096];
+                    int count;
+                    while ((count = input.read(buffer)) != -1) bytes.write(buffer, 0, count);
+                }
+                String encoded = Base64.encodeToString(bytes.toByteArray(), Base64.NO_WRAP);
+                JSONObject audioPart = new JSONObject()
+                    .put("inlineData", new JSONObject().put("mimeType", "audio/mp4").put("data", encoded));
+                JSONArray parts = new JSONArray()
+                    .put(new JSONObject().put("text", "Escucha este audio en español. Transcribe mentalmente lo que pide el usuario y responde directamente. Si no se entiende, pide que lo repita."))
+                    .put(audioPart);
+                JSONObject userMessage = new JSONObject().put("role", "user").put("parts", parts);
+                JSONArray contents = new JSONArray();
+                synchronized (conversation) {
+                    for (int i = 0; i < conversation.length(); i++) contents.put(conversation.getJSONObject(i));
+                }
+                contents.put(userMessage);
+                JSONObject body = new JSONObject().put("contents", contents)
+                    .put("generationConfig", new JSONObject().put("maxOutputTokens", 700));
+                JSONObject response = generateGemini(body, apiKey);
+                JSONArray candidates = response.optJSONArray("candidates");
+                if (candidates == null || candidates.length() == 0) throw new Exception("NO_CANDIDATE");
+                JSONArray responseParts = candidates.getJSONObject(0).getJSONObject("content").getJSONArray("parts");
+                StringBuilder answerBuilder = new StringBuilder();
+                for (int i = 0; i < responseParts.length(); i++) answerBuilder.append(responseParts.getJSONObject(i).optString("text", ""));
+                String answer = answerBuilder.toString().trim();
+                if (answer.isEmpty()) throw new Exception("EMPTY_RESPONSE");
+                synchronized (conversation) {
+                    conversation.put(new JSONObject().put("role", "user").put("parts", new JSONArray().put(new JSONObject().put("text", "[Mensaje de voz]"))));
+                    conversation.put(new JSONObject().put("role", "model").put("parts", new JSONArray().put(new JSONObject().put("text", answer))));
+                    while (conversation.length() > 12) conversation.remove(0);
+                }
+                runOnUiThread(() -> {
+                    transcript.setText("Mensaje de voz recibido");
+                    status.setText(answer);
+                    orb.setMode(3);
+                    if (ttsReady) tts.speak(answer, TextToSpeech.QUEUE_FLUSH, null, "atom-ai-reply");
+                    else orb.setMode(0);
+                });
+            } catch (Exception e) {
+                String detail = friendlyError(e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage());
+                runOnUiThread(() -> { status.setText(detail); transcript.setText("No se ha podido procesar tu mensaje de voz. Puedes intentarlo de nuevo o escribirlo."); orb.setMode(4); });
+            } finally {
+                if (file != null) file.delete();
+                requestInProgress = false;
+                runOnUiThread(() -> { micButton.setEnabled(true); sendButton.setEnabled(true); });
+            }
+        });
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
@@ -408,6 +550,10 @@ public class MainActivity extends Activity {
     }
 
     private void askGemini(String question) {
+        if (requestInProgress) return;
+        requestInProgress = true;
+        micButton.setEnabled(false);
+        sendButton.setEnabled(false);
         status.setText("Consultando Gemini…");
         orb.setMode(2);
         network.execute(() -> {
@@ -428,26 +574,7 @@ public class MainActivity extends Activity {
                 body.put("generationConfig", new JSONObject()
                     .put("maxOutputTokens", 700));
 
-                URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + MODEL + ":generateContent");
-                connection = (HttpURLConnection) url.openConnection();
-                connection.setRequestMethod("POST");
-                connection.setConnectTimeout(15000);
-                connection.setReadTimeout(30000);
-                connection.setDoOutput(true);
-                connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
-                connection.setRequestProperty("x-goog-api-key", apiKey);
-
-                byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
-                try (OutputStream out = connection.getOutputStream()) { out.write(payload); }
-
-                int code = connection.getResponseCode();
-                InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
-                String responseText = readStream(stream);
-                if (code < 200 || code >= 300) {
-                    throw new Exception("HTTP " + code + ": " + responseText);
-                }
-
-                JSONObject response = new JSONObject(responseText);
+                JSONObject response = generateGemini(body, apiKey);
                 JSONArray candidates = response.optJSONArray("candidates");
                 if (candidates == null || candidates.length() == 0) throw new Exception("NO_CANDIDATE");
                 JSONObject candidate = candidates.getJSONObject(0);
@@ -482,8 +609,51 @@ public class MainActivity extends Activity {
                 });
             } finally {
                 if (connection != null) connection.disconnect();
+                requestInProgress = false;
+                runOnUiThread(() -> { micButton.setEnabled(true); sendButton.setEnabled(true); });
             }
         });
+    }
+
+    private JSONObject generateGemini(JSONObject body, String apiKey) throws Exception {
+        String[] models = new String[]{MODEL, "gemini-3.8-flash"};
+        String lastError = "No se pudo conectar con Gemini.";
+        for (String model : models) {
+            for (int attempt = 0; attempt < 3; attempt++) {
+                HttpURLConnection connection = null;
+                try {
+                    URL url = new URL("https://generativelanguage.googleapis.com/v1beta/models/" + model + ":generateContent");
+                    connection = (HttpURLConnection) url.openConnection();
+                    connection.setRequestMethod("POST");
+                    connection.setConnectTimeout(10000);
+                    connection.setReadTimeout(25000);
+                    connection.setDoOutput(true);
+                    connection.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                    connection.setRequestProperty("x-goog-api-key", apiKey);
+                    byte[] payload = body.toString().getBytes(StandardCharsets.UTF_8);
+                    try (OutputStream out = connection.getOutputStream()) { out.write(payload); }
+                    int code = connection.getResponseCode();
+                    InputStream stream = code >= 200 && code < 300 ? connection.getInputStream() : connection.getErrorStream();
+                    String responseText = readStream(stream);
+                    if (code >= 200 && code < 300) return new JSONObject(responseText);
+                    lastError = "HTTP " + code + ": " + responseText;
+                    if (code == 404) break;
+                    if (code == 429 || code == 503) {
+                        if (attempt < 2) {
+                            try { Thread.sleep(700L * (attempt + 1)); } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new Exception("La solicitud fue cancelada.");
+                            }
+                            continue;
+                        }
+                    }
+                    throw new Exception(lastError);
+                } finally {
+                    if (connection != null) connection.disconnect();
+                }
+            }
+        }
+        throw new Exception(lastError);
     }
 
     private String friendlyError(String message) {
