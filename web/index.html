@@ -111,6 +111,37 @@ let voiceEnabled=false;
 function speak(t){if(!('speechSynthesis'in window)){status('Voz no disponible','Este navegador no ofrece síntesis de voz.');return;}try{const s=window.speechSynthesis;s.cancel();s.resume();const u=new SpeechSynthesisUtterance(t);u.lang='es-ES';u.rate=.94;u.pitch=1;const voices=s.getVoices();const spanish=voices.find(v=>/^es(-|_)/i.test(v.lang)&&/Spain|España|Spanish/i.test(v.name))||voices.find(v=>/^es(-|_)/i.test(v.lang));if(spanish)u.voice=spanish;u.onstart=()=>{$('orb').classList.remove('listening','thinking','error');$('orb').classList.add('speaking');status('ATOM está hablando…','Escucha mi respuesta');};u.onend=()=>{$('orb').classList.remove('speaking');status('ATOM AI','Estoy aquí para ayudarte.');};u.onerror=(e)=>{$('orb').classList.remove('speaking');status('Respuesta recibida, pero no se pudo reproducir la voz',e.error||'Comprueba el sonido y las voces de iOS.');};s.speak(u);}catch(e){status('No se pudo iniciar la voz',e.message||'Comprueba los ajustes de voz del iPhone.');}}
 $('voiceTest').addEventListener('click',()=>{if(!('speechSynthesis'in window)){status('Voz no disponible','Este navegador no ofrece síntesis de voz.');return;}voiceEnabled=true;status('Probando la voz de ATOM…','Deberías escuchar un saludo.');speak('Hola, soy ATOM AI. Ya puedo hablar contigo.');});
 if('speechSynthesis'in window){window.speechSynthesis.onvoiceschanged=()=>window.speechSynthesis.getVoices();}
-$('mic').onclick=()=>{if(busy)return;const SpeechAPI=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SpeechAPI){status('Dictado por voz no disponible en este navegador','Usa el micrófono del teclado para dictar tu pregunta.');return;}if(window.atomRecognizer){window.atomRecognizer.stop();return;}const rec=new SpeechAPI();window.atomRecognizer=rec;rec.lang='es-ES';rec.continuous=false;rec.interimResults=false;rec.onstart=()=>status('Te estoy escuchando…','Habla ahora');rec.onresult=e=>{const spoken=e.results?.[0]?.[0]?.transcript?.trim();if(spoken){$('prompt').value='';ask(spoken);}else status('No he entendido lo que has dicho','Vuelve a intentarlo.');};rec.onerror=e=>status('No se ha podido reconocer la voz',e.error||'Comprueba el permiso del micrófono.');rec.onend=()=>{window.atomRecognizer=null;if(!busy)$('mic').disabled=false;};try{rec.start();}catch(e){window.atomRecognizer=null;status('No se pudo activar el reconocimiento de voz',e.message||'Vuelve a intentarlo.');}};
+let atomListening=false;let atomGotSpeech=false;let atomStopRequested=false;
+function voiceFallback(message){$('mic').textContent='◉  HABLAR';$('mic').disabled=false;$('prompt').focus();status('Dictado directo no disponible',message+' Puedes tocar el micrófono del teclado del iPhone para dictar en el cuadro de texto.');}
+$('mic').onclick=()=>{
+ if(busy)return;
+ if(window.atomRecognizer&&atomListening){atomStopRequested=true;try{window.atomRecognizer.stop();}catch(e){}return;}
+ const SpeechAPI=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!SpeechAPI){voiceFallback('Esta versión de Safari no ofrece reconocimiento de voz en la página.');return;}
+ if(!window.isSecureContext){voiceFallback('Safari necesita una conexión segura HTTPS para acceder al reconocimiento de voz.');return;}
+ let rec;
+ try{rec=new SpeechAPI();}catch(e){voiceFallback('No se pudo iniciar el reconocimiento de voz.');return;}
+ window.atomRecognizer=rec;atomListening=false;atomGotSpeech=false;atomStopRequested=false;
+ rec.lang='es-ES';rec.continuous=false;rec.interimResults=true;rec.maxAlternatives=1;
+ $('mic').textContent='■  DETENER';status('Preparando el micrófono…','Si Safari solicita permiso, pulsa Permitir.');
+ rec.onstart=()=>{atomListening=true;status('Te estoy escuchando…','Habla ahora. Pulsa DETENER cuando termines.');};
+ rec.onresult=e=>{
+  let transcript='';
+  for(let i=e.resultIndex;i<e.results.length;i++){const part=e.results[i]?.[0]?.transcript||'';if(e.results[i].isFinal)transcript+=part;}
+  if(transcript.trim()){atomGotSpeech=true;$('prompt').value='';status('He reconocido tu voz','Preparando tu pregunta…');ask(transcript.trim());}
+ };
+ rec.onerror=e=>{
+  const errors={ 'not-allowed':'Safari ha bloqueado el micrófono. En Ajustes del iPhone > Apps > Safari > Micrófono, permite el acceso y vuelve a probar.', 'service-not-allowed':'El servicio de reconocimiento de voz no está permitido. Comprueba los permisos de Safari.', 'audio-capture':'No se detecta un micrófono disponible.', 'no-speech':'No he detectado voz. Acerca el iPhone y vuelve a intentarlo.', 'network':'Safari no ha podido conectar con el servicio de reconocimiento. Comprueba Internet y vuelve a probar.', 'language-not-supported':'El reconocimiento en español no está disponible en este momento.', 'aborted':'La escucha se ha detenido.' };
+  const msg=errors[e.error]||('Error de reconocimiento: '+(e.error||'desconocido')+'.');
+  if(e.error!=='aborted'||!atomStopRequested)status('No se ha podido reconocer la voz',msg);
+ };
+ rec.onend=()=>{
+  const hadSpeech=atomGotSpeech;
+  atomListening=false;window.atomRecognizer=null;$('mic').textContent='◉  HABLAR';$('mic').disabled=!!busy;
+  if(!hadSpeech&&!atomStopRequested)status('La escucha ha terminado','No he recibido ninguna frase. Pulsa HABLAR e inténtalo otra vez.');
+  else if(atomStopRequested&&!hadSpeech)status('Escucha detenida','No se llegó a reconocer ninguna frase.');
+ };
+ try{rec.start();}catch(e){window.atomRecognizer=null;atomListening=false;$('mic').textContent='◉  HABLAR';voiceFallback('Safari no ha permitido iniciar el micrófono. Comprueba sus permisos.');}
+};
 </script></body></html>
 <!-- Deploy retry: fresh GitHub Pages run -->
