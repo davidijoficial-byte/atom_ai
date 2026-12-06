@@ -190,11 +190,25 @@ $('mic').onclick=()=>{
   if(e.error!=='aborted'||!atomStopRequested)status('No se ha podido reconocer la voz',msg);
  };
  rec.onend=()=>{
-  const transcript=atomTranscript.trim();const stopped=atomStopRequested;
-  atomListening=false;window.atomRecognizer=null;$('mic').textContent='◉  HABLAR';$('mic').disabled=false;
-  if(transcript){$('prompt').value='';$('prompt').dispatchEvent(new Event('input',{bubbles:true}));status('Frase reconocida','Enviando tu pregunta a ATOM…');ask(transcript);}
-  else if(!stopped)status('No se ha reconocido ninguna frase','Safari terminó la escucha sin entregar texto. Prueba el dictado del teclado del iPhone.');
-  else status('Escucha detenida','No se llegó a reconocer ninguna frase.');
+  // Safari iOS puede disparar onend antes de entregar el último resultado provisional.
+  // Esperamos un instante y solo procesamos el reconocimiento que sigue siendo el activo.
+  const endedRecognizer=rec;
+  setTimeout(()=>{
+   if(window.atomRecognizer!==endedRecognizer)return;
+   const transcript=atomTranscript.trim();const stopped=atomStopRequested;
+   atomListening=false;window.atomRecognizer=null;
+   $('mic').textContent='◉  HABLAR';$('mic').disabled=false;
+   if(transcript){
+    $('prompt').value='';
+    $('prompt').dispatchEvent(new Event('input',{bubbles:true}));
+    status('Frase reconocida','Enviando mensaje: '+transcript);
+    enqueueQuestion(transcript);
+   }else if(!stopped){
+    status('No se ha recibido el texto del dictado','Safari terminó la escucha sin entregar palabras. Puedes volver a pulsar HABLAR o usar el dictado del teclado.');
+   }else{
+    status('Escucha detenida','No se llegó a reconocer ninguna frase.');
+   }
+  },700);
  };
  try{rec.start();}catch(e){window.atomRecognizer=null;atomListening=false;$('mic').textContent='◉  HABLAR';voiceFallback('Safari no ha permitido iniciar el micrófono. Comprueba sus permisos.');}
 };
