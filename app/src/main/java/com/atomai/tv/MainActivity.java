@@ -391,10 +391,6 @@ public class MainActivity extends Activity {
     }
 
     private void listen() {
-        if (recordingAudio) {
-            stopAudioRecording();
-            return;
-        }
         if (getPreferences(MODE_PRIVATE).getString("brave_key", null) == null) {
             status.setText("Primero introduce y guarda tu clave API de Brave Search.");
             apiKeyInput.requestFocus();
@@ -517,7 +513,14 @@ public class MainActivity extends Activity {
 
     private String friendlyError(String message) {
         if ("MISSING_KEY".equals(message)) return "Configura primero tu clave API de Brave Search.";
-        if (message.startsWith("BRAVE_HTTP ")) {\n            int separator = message.indexOf(": ");\n            String code = separator > 0 ? message.substring(11, separator) : message.substring(11);\n            String raw = separator > 0 ? message.substring(separator + 2) : "";\n            if ("401".equals(code) || "403".equals(code)) return "Brave no acepta la clave API (HTTP " + code + "). Comprueba que sea correcta.";\n            if ("429".equals(code)) return "Se ha alcanzado el límite gratuito de Brave. No se realizará ningún cargo automático; espera a que se renueven los créditos.";\n            return "Error de Brave Search (HTTP " + code + "). " + raw;\n        }\n        if (message.startsWith("HTTP ")) {
+        if (message.startsWith("BRAVE_HTTP ")) {
+            int separator = message.indexOf(": ");
+            String code = separator > 0 ? message.substring(11, separator) : message.substring(11);
+            String raw = separator > 0 ? message.substring(separator + 2) : "";
+            if ("401".equals(code) || "403".equals(code)) return "Brave no acepta la clave API (HTTP " + code + "). Comprueba que sea correcta.";
+            if ("429".equals(code)) return "Se ha alcanzado el límite gratuito de Brave. No se realizará ningún cargo automático; espera a que se renueven los créditos.";
+            return "Error de Brave Search (HTTP " + code + "). " + raw;
+        }\n        if (message.startsWith("HTTP ")) {
             int separator = message.indexOf(": ");
             String code = separator > 0 ? message.substring(5, separator) : message.substring(5);
             String raw = separator > 0 ? message.substring(separator + 2) : "";
