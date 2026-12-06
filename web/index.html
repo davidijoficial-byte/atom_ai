@@ -118,11 +118,11 @@ async function sendRecordedAudio(blob,mime){
       res=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
         method:'POST',
         headers:{'Content-Type':'application/json','x-goog-api-key':k},
-        body:JSON.stringify({contents,tools:[{google_search:{}}],generationConfig:{maxOutputTokens:700,temperature:.7}}),
+        body:JSON.stringify({contents,generationConfig:{maxOutputTokens:350}}),
         signal:ctl.signal
       });
     }catch(err){
-      if(err.name==='AbortError')throw new Error('Gemini ha tardado más de 60 segundos en procesar el audio.');
+      if(err.name==='AbortError')throw new Error('Gemini ha tardado más de 45 segundos en procesar el audio. Prueba con un mensaje más corto o inténtalo de nuevo.');
       throw err;
     }finally{clearTimeout(timer);}
     audioStage='leyendo la respuesta de Gemini';
