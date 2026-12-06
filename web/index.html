@@ -72,10 +72,11 @@ async function searchWeb(q){
  const seen=new Set();
  return results.filter(x=>{const k=x.url||x.title;if(seen.has(k))return false;seen.add(k);return true;}).slice(0,8);
 }
-async function ask(q){
- if(busy)return;
- bubble(q,'user');
- busy=true;$('send').disabled=$('mic').disabled=true;
+const pendingQuestions=[];
+async function ask(q,alreadyShown=false){
+ if(busy){pendingQuestions.push(q);bubble(q,'user');status('Mensaje en cola','ATOM responderá cuando termine la consulta anterior.');return;}
+ if(!alreadyShown)bubble(q,'user');
+ busy=true;$('mic').disabled=true;$('send').disabled=false;
  status('ATOM está buscando…','Consultando fuentes abiertas');
  try{
   const weather=await weatherAnswer(q);
@@ -103,7 +104,7 @@ async function ask(q){
   bubble(answer,'ai',sources.map(x=>({uri:x.url,title:x.title})).filter(x=>x.uri));
   if(voiceEnabled){status('ATOM AI','Respuesta recibida');speak(answer);}else status('Respuesta recibida','Activa la voz para escuchar a ATOM.');
  }catch(e){status('No se ha podido completar la consulta',e.message||'Error de conexión');bubble('Error: '+(e.message||e),'ai');}
- finally{busy=false;$('send').disabled=$('mic').disabled=false;}
+ finally{busy=false;$('send').disabled=false;$('mic').disabled=false;if(pendingQuestions.length){const next=pendingQuestions.shift();ask(next,true);}}
 }
 $('form').addEventListener('submit',e=>{e.preventDefault();const q=$('prompt').value.trim();if(q){$('prompt').value='';ask(q);}});
 $('clear').onclick=()=>{history=[];$('chat').innerHTML='';status('Nueva conversación','Estoy listo para escucharte.');};
