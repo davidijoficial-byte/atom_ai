@@ -23,54 +23,21 @@ header{text-align:center;padding:30px 0 4px} .eyebrow{font-size:10px;letter-spac
 <body><main>
 <header><div class="eyebrow">TU ASISTENTE INTELIGENTE</div><div class="brand">ATOM AI</div><div class="tag">PREGUNTA · IMAGINA · DESCUBRE</div></header>
 <div class="orb-wrap"><div class="orb" id="orb"></div></div>
-<div class="state" id="state">Hola, estoy aquí. ¿En qué puedo ayudarte?</div><div class="substate" id="hint">Configura tu clave de Brave Search para comenzar</div>
+<div class="state" id="state">Hola, estoy aquí. ¿En qué puedo ayudarte?</div><div class="substate" id="hint">Configura tu clave gratuita de OpenRouter para comenzar</div>
 <section class="chat" id="chat" aria-live="polite"></section>
 <form class="composer" id="form"><input id="prompt" autocomplete="off" placeholder="Escribe tu pregunta a ATOM…" aria-label="Tu mensaje"><button id="send" type="submit">Enviar</button></form>
 <div class="actions"><button class="mic" id="mic" type="button">◉ &nbsp; HABLAR</button><button class="secondary" id="clear" type="button">NUEVA CONVERSACIÓN</button></div><button class="voice-test" id="voiceTest" type="button">🔊 &nbsp; ACTIVAR / PROBAR VOZ</button>
-<details class="settings" open id="settings"><summary>CONFIGURACIÓN DE BÚSQUEDA WEB</summary><p>Introduce tu clave API de Brave Search. Se guarda únicamente en este navegador.</p><div class="keyrow"><input id="key" type="password" placeholder="Pega aquí tu clave API de Brave" autocomplete="off"><button id="save" type="button">Guardar</button></div><div class="note" id="keynote">Tu clave no se incluye en el código de la web. Evita usar esta versión en dispositivos compartidos.</div></details>
+<details class="settings" open id="settings"><summary>CONFIGURACIÓN DE IA GRATUITA Y BÚSQUEDA</summary><p>Introduce tu clave API gratuita de OpenRouter. No necesitas añadir tarjeta ni comprar créditos.</p><div class="keyrow"><input id="key" type="password" placeholder="Pega aquí tu clave API de OpenRouter" autocomplete="off"><button id="save" type="button">Guardar</button></div><div class="note" id="keynote">Tu clave se guarda solo en este navegador. No la compartas ni uses dispositivos públicos.</div></details>
 </main>
 <script>
 const $=id=>document.getElementById(id);let history=[];let busy=false;let modelName=null;let modelCandidates=[];
-const saved=localStorage.getItem('atom_brave_key');if(saved){$('key').placeholder='Clave de Brave guardada en este iPhone';$('hint').textContent='Búsqueda configurada. Puedes escribir o hablar conmigo.';$('settings').open=false;}
+const saved=localStorage.getItem('atom_openrouter_key');if(saved){$('key').placeholder='Clave de OpenRouter guardada en este iPhone';$('hint').textContent='Búsqueda configurada. Puedes escribir o hablar conmigo.';$('settings').open=false;}
 function status(a,b=''){ $('state').textContent=a;$('hint').textContent=b;const t=(a+' '+b).toLowerCase();const orb=$('orb');orb.classList.remove('listening','thinking','speaking','error');if(/escuch|listening|habla ahora/.test(t))orb.classList.add('listening');else if(/pensando|procesando|conectando|enviando|generando/.test(t))orb.classList.add('thinking');else if(/error|no se ha podido|no se pudo|fallo/.test(t))orb.classList.add('error');}
 function bubble(text,who,sources=[]){const el=document.createElement('div');el.className='msg '+who;el.textContent=text;if(sources.length){const wrap=document.createElement('div');wrap.style.cssText='margin-top:12px;padding-top:9px;border-top:1px solid #343d65;font-size:12px';const heading=document.createElement('div');heading.textContent='Fuentes consultadas';heading.style.cssText='font-weight:700;color:#aab4ff;margin-bottom:6px';wrap.appendChild(heading);sources.forEach((source,i)=>{if(!source?.uri)return;const a=document.createElement('a');a.href=source.uri;a.target='_blank';a.rel='noopener noreferrer';a.textContent=(i+1)+'. '+(source.title||source.uri);a.style.cssText='display:block;color:#aebcff;text-decoration:underline;margin:5px 0;overflow-wrap:anywhere';wrap.appendChild(a);});el.appendChild(wrap);}$('chat').appendChild(el);$('chat').scrollTop=$('chat').scrollHeight;}
 function getGrounding(data){const meta=data?.candidates?.[0]?.groundingMetadata||{};const chunks=meta.groundingChunks||[];const sources=chunks.map(x=>x.web).filter(x=>x&&x.uri);return sources;}
 function showSearchSuggestions(data){const html=data?.candidates?.[0]?.groundingMetadata?.searchEntryPoint?.renderedContent;if(!html)return;const box=document.createElement('div');box.className='msg ai';box.style.cssText='font-size:12px;max-width:100%';box.innerHTML=html;$('chat').appendChild(box);$('chat').scrollTop=$('chat').scrollHeight;}
-function key(){return $('key').value.trim()||localStorage.getItem('atom_gemini_key')||'';}
-$('save').onclick=()=>{const k=$('key').value.trim();if(!k){status('Introduce primero tu clave API.');return;}localStorage.setItem('atom_brave_key',k);$('key').value='';$('key').placeholder='Clave guardada en este iPhone';$('settings').open=false;status('Clave guardada en este navegador.','Ya puedes conversar con ATOM AI.');};
-async function chooseModel(k){
-  // Fijamos el modelo que el usuario ha comprobado que tiene cuota disponible.
-  // No se debe cambiar silenciosamente a otros modelos Flash.
-  modelName='gemini-3.5-flash-lite';
-  modelCandidates=[modelName];
-  return modelName;
-}
-async function requestGemini(url,options){
-  const match=url.match(/\/v1beta\/models\/([^:]+):generateContent/);
-  const initial=match?decodeURIComponent(match[1]):modelName;
-  const candidates=[initial,...modelCandidates.filter(n=>n!==initial)];
-  let response=null,lastNetworkError=null;lastGeminiModel='';
-  for(let i=0;i<candidates.length;i++){
-    const target=candidates[i];lastGeminiModel=target;
-    const targetUrl=match?url.replace('/models/'+match[1]+':generateContent','/models/'+encodeURIComponent(target)+':generateContent'):url;
-    for(let attempt=0;attempt<2;attempt++){
-      try{
-        response=await fetch(targetUrl,options);
-        lastNetworkError=null;
-        if(response.ok)return response;
-        if(response.status!==429&&response.status!==503&&response.status!==404)return response;
-        break;
-      }catch(err){
-        if(err?.name==='AbortError')throw err;
-        lastNetworkError=err;
-        if(attempt===0)await new Promise(resolve=>setTimeout(resolve,900));
-      }
-    }
-    if(i<candidates.length-1)continue;
-  }
-  if(lastNetworkError)throw new Error('No se pudo establecer conexión con Gemini. Comprueba la conexión a Internet del iPhone/TV y vuelve a intentarlo. Detalle: '+(lastNetworkError.message||'fallo de red'));
-  return response;
-}
+function key(){return $('key').value.trim()||localStorage.getItem('atom_openrouter_key')||'';}
+$('save').onclick=()=>{const k=$('key').value.trim();if(!k){status('Introduce primero tu clave API.');return;}localStorage.setItem('atom_openrouter_key',k);$('key').value='';$('key').placeholder='Clave guardada en este iPhone';$('settings').open=false;status('Clave de OpenRouter guardada.','Ya puedes conversar con ATOM AI.');};
 function isWeatherQuery(q){return /\\b(tiempo|clima|pron[oó]stico|temperatura|llueve|lluvia|va a llover|har[aá] viento)\\b/i.test(q||'');}
 function weatherPlace(q){const m=(q||'').match(/\\b(?:en|de|para)\\s+([\\p{L}][\\p{L} .'-]{1,50}?)(?=\\s+(?:hoy|mañana|esta|este|ahora|el|la|los|las|durante)|[?.!,]|$)/iu);return m?m[1].trim():'';}
 function weatherCode(code){const map={0:'despejado',1:'mayormente despejado',2:'parcialmente nublado',3:'nublado',45:'niebla',48:'niebla con escarcha',51:'llovizna ligera',53:'llovizna',55:'llovizna intensa',61:'lluvia ligera',63:'lluvia moderada',65:'lluvia intensa',71:'nieve ligera',73:'nieve moderada',75:'nieve intensa',80:'chubascos ligeros',81:'chubascos',82:'chubascos fuertes',95:'tormenta',96:'tormenta con granizo',99:'tormenta fuerte con granizo'};return map[code]||'condiciones variables';}
@@ -86,132 +53,67 @@ async function weatherAnswer(q){
  for(let i=0;i<Math.min(3,days.time.length);i++){const date=new Date(days.time[i]+'T12:00:00');const label=i===0?'Hoy':i===1?'Mañana':date.toLocaleDateString('es-ES',{weekday:'long'});lines.push(label+': '+weatherCode(days.weather_code[i])+', '+Math.round(days.temperature_2m_min[i])+'–'+Math.round(days.temperature_2m_max[i])+' °C, probabilidad de lluvia '+(days.precipitation_probability_max[i]??'sin dato')+' %.');}
  return lines.join('\\n');
 }
-async function ask(q){const k=key();if(!k){status('Configura primero tu clave API de Brave Search.');$('settings').open=true;return;}if(busy)return;busy=true;$('send').disabled=$('mic').disabled=true;bubble(q,'user');status('ATOM está buscando…','Consultando Internet con Brave');try{const weather=await weatherAnswer(q);if(weather){bubble(weather,'ai');if(voiceEnabled)speak(weather);status('ATOM AI','Pronóstico meteorológico actualizado');return;}const messages=[{role:'system',content:'Eres ATOM AI, un asistente en español. Responde de forma clara, útil y natural. Utiliza la búsqueda web integrada de Brave para verificar información actual. Distingue hechos de opiniones, no inventes datos y proporciona fuentes o enlaces cuando estén disponibles.'},...history.map(m=>({role:m.role==='model'?'assistant':m.role,content:m.parts?.map(p=>p.text||'').join('')||''})),{role:'user',content:q}];const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),60000);let res;try{res=await fetch('https://api.search.brave.com/res/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Accept':'application/json','X-Subscription-Token':k},body:JSON.stringify({model:'brave',stream:false,messages}),signal:ctl.signal});}catch(err){if(err.name==='AbortError')throw new Error('Brave ha tardado más de 60 segundos. Prueba de nuevo.');throw err;}finally{clearTimeout(timer);}const data=await res.json();if(!res.ok){const detail=data.error?.message||data.message||('HTTP '+res.status);if(res.status===401||res.status===403)throw new Error('Brave no acepta la clave API. Comprueba que sea correcta.');if(res.status===429)throw new Error('Se ha alcanzado el límite de uso de Brave. No se realizará ningún cargo automático.');throw new Error(detail);}const answer=data.choices?.[0]?.message?.content?.trim();if(!answer)throw new Error('Brave no ha devuelto una respuesta. Prueba otra vez.');const rawSources=data.citations||data.choices?.[0]?.message?.citations||[];const sources=rawSources.map(x=>({uri:x.url||x.uri,title:x.title||x.url||'Fuente'})).filter(x=>x.uri);history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:answer}]});if(history.length>16)history=history.slice(-16);bubble(answer,'ai',sources);if(voiceEnabled){status('ATOM AI','Respuesta recibida');speak(answer);}else{status('Respuesta recibida en texto','Activa la voz para escuchar a ATOM.');}}catch(e){status('No se ha podido completar la consulta',e.message);bubble('Error: '+e.message,'ai');}finally{busy=false;$('send').disabled=$('mic').disabled=false;}}
+async function searchWeb(q){
+ const results=[];
+ const tasks=await Promise.allSettled([
+  fetch('https://api.duckduckgo.com/?q='+encodeURIComponent(q)+'&format=json&no_redirect=1&no_html=1').then(r=>{if(!r.ok)throw new Error('DuckDuckGo');return r.json();}),
+  fetch('https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch='+encodeURIComponent(q)+'&utf8=1&format=json&origin=*&srlimit=5').then(r=>{if(!r.ok)throw new Error('Wikipedia');return r.json();})
+ ]);
+ if(tasks[0].status==='fulfilled'){
+  const d=tasks[0].value;
+  if(d.AbstractText)results.push({title:d.Heading||'Resumen',url:d.AbstractURL||'',text:d.AbstractText});
+  const walk=items=>{for(const item of (items||[])){if(item.Text&&item.FirstURL)results.push({title:item.Text.split(' - ')[0],url:item.FirstURL,text:item.Text});if(item.Topics)walk(item.Topics);}};
+  walk(d.RelatedTopics);
+ }
+ if(tasks[1].status==='fulfilled'){
+  for(const p of (tasks[1].value.query?.search||[])){
+   const clean=(p.snippet||'').replace(/<[^>]*>/g,' ').replace(/&quot;/g,'"').replace(/&#039;/g,"'");
+   results.push({title:p.title,url:'https://en.wikipedia.org/wiki/'+encodeURIComponent(p.title.replace(/ /g,'_')),text:clean});
+  }
+ }
+ const seen=new Set();
+ return results.filter(x=>{const k=x.url||x.title;if(seen.has(k))return false;seen.add(k);return true;}).slice(0,8);
+}
+async function ask(q){
+ if(busy)return;
+ bubble(q,'user');
+ busy=true;$('send').disabled=$('mic').disabled=true;
+ status('ATOM está buscando…','Consultando fuentes abiertas y preparando la respuesta');
+ try{
+  const weather=await weatherAnswer(q);
+  if(weather){bubble(weather,'ai');if(voiceEnabled)speak(weather);status('ATOM AI','Pronóstico meteorológico actualizado');return;}
+  const k=key();
+  if(!k){status('Falta la clave gratuita de OpenRouter','Abre Configuración y pega tu clave API. No necesitas tarjeta.');$('settings').open=true;return;}
+  const sources=await searchWeb(q);
+  status('ATOM está pensando…','Conectando con un modelo gratuito');
+  const sourceText=sources.length?sources.map((x,i)=>(i+1)+'. '+x.title+'\n'+x.text+'\nURL: '+x.url).join('\n\n'):'No se han encontrado extractos de búsqueda para esta consulta. Responde usando tu conocimiento y advierte si la información puede estar desactualizada.';
+  const messages=[
+   {role:'system',content:'Eres ATOM AI, un asistente en español. Responde de forma natural, clara y útil. Si se facilitan resultados web, úsalos como contexto, no inventes datos y distingue lo confirmado de lo incierto. Para información actual, indica si las fuentes encontradas no bastan. No afirmes haber buscado en toda Internet.'},
+   ...history.map(m=>({role:m.role==='model'?'assistant':m.role,content:m.parts?.map(p=>p.text||'').join('')||''})),
+   {role:'user',content:'Pregunta: '+q+'\n\nResultados de búsqueda disponibles:\n'+sourceText}
+  ];
+  const ctl=new AbortController();const timer=setTimeout(()=>ctl.abort(),60000);
+  let res;
+  try{res=await fetch('https://openrouter.ai/api/v1/chat/completions',{method:'POST',headers:{'Content-Type':'application/json','Authorization':'Bearer '+k,'HTTP-Referer':location.origin,'X-Title':'ATOM AI'},body:JSON.stringify({model:'openrouter/free',messages,temperature:0.5,max_tokens:900}),signal:ctl.signal});}
+  catch(err){if(err.name==='AbortError')throw new Error('El servicio gratuito ha tardado demasiado. Vuelve a intentarlo.');throw err;}
+  finally{clearTimeout(timer);}
+  const data=await res.json();
+  if(!res.ok){const detail=data.error?.message||('HTTP '+res.status);if(res.status===401||res.status===403)throw new Error('OpenRouter no acepta la clave. Comprueba que sea correcta.');if(res.status===429)throw new Error('Se ha alcanzado el límite gratuito de consultas. Espera a que se renueve.');throw new Error(detail);}
+  const answer=data.choices?.[0]?.message?.content?.trim();
+  if(!answer)throw new Error('El modelo gratuito no ha devuelto respuesta. Prueba de nuevo.');
+  history.push({role:'user',parts:[{text:q}]},{role:'model',parts:[{text:answer}]});
+  if(history.length>16)history=history.slice(-16);
+  bubble(answer,'ai',sources.map(x=>({uri:x.url,title:x.title})).filter(x=>x.uri));
+  if(voiceEnabled){status('ATOM AI','Respuesta recibida');speak(answer);}else status('Respuesta recibida','Activa la voz para escuchar a ATOM.');
+ }catch(e){status('No se ha podido completar la consulta',e.message||'Error de conexión');bubble('Error: '+(e.message||e),'ai');}
+ finally{busy=false;$('send').disabled=$('mic').disabled=false;}
+}
 $('form').addEventListener('submit',e=>{e.preventDefault();const q=$('prompt').value.trim();if(q){$('prompt').value='';ask(q);}});
 $('clear').onclick=()=>{history=[];$('chat').innerHTML='';status('Nueva conversación','Estoy listo para escucharte.');};
 let voiceEnabled=false;
 function speak(t){if(!('speechSynthesis'in window)){status('Voz no disponible','Este navegador no ofrece síntesis de voz.');return;}try{const s=window.speechSynthesis;s.cancel();s.resume();const u=new SpeechSynthesisUtterance(t);u.lang='es-ES';u.rate=.94;u.pitch=1;const voices=s.getVoices();const spanish=voices.find(v=>/^es(-|_)/i.test(v.lang)&&/Spain|España|Spanish/i.test(v.name))||voices.find(v=>/^es(-|_)/i.test(v.lang));if(spanish)u.voice=spanish;u.onstart=()=>{$('orb').classList.remove('listening','thinking','error');$('orb').classList.add('speaking');status('ATOM está hablando…','Escucha mi respuesta');};u.onend=()=>{$('orb').classList.remove('speaking');status('ATOM AI','Estoy aquí para ayudarte.');};u.onerror=(e)=>{$('orb').classList.remove('speaking');status('Respuesta recibida, pero no se pudo reproducir la voz',e.error||'Comprueba el sonido y las voces de iOS.');};s.speak(u);}catch(e){status('No se pudo iniciar la voz',e.message||'Comprueba los ajustes de voz del iPhone.');}}
 $('voiceTest').addEventListener('click',()=>{if(!('speechSynthesis'in window)){status('Voz no disponible','Este navegador no ofrece síntesis de voz.');return;}voiceEnabled=true;status('Probando la voz de ATOM…','Deberías escuchar un saludo.');speak('Hola, soy ATOM AI. Ya puedo hablar contigo.');});
 if('speechSynthesis'in window){window.speechSynthesis.onvoiceschanged=()=>window.speechSynthesis.getVoices();}
-let audioStream=null,audioContext=null,audioSource=null,audioProcessor=null,audioMute=null,audioChunks=[],recording=false,startingRecording=false,recordTimer=null;
-function encodeWav(chunks,sampleRate){const length=chunks.reduce((n,c)=>n+c.length,0);const buffer=new ArrayBuffer(44+length*2);const view=new DataView(buffer);const write=(o,s)=>{for(let i=0;i<s.length;i++)view.setUint8(o+i,s.charCodeAt(i));};write(0,'RIFF');view.setUint32(4,36+length*2,true);write(8,'WAVE');write(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,sampleRate,true);view.setUint32(28,sampleRate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);write(36,'data');view.setUint32(40,length*2,true);let offset=44;for(const chunk of chunks){for(let i=0;i<chunk.length;i++){const sample=Math.max(-1,Math.min(1,chunk[i]));view.setInt16(offset,sample<0?sample*32768:sample*32767,true);offset+=2;}}return new Blob([buffer],{type:'audio/wav'});}
-async function sendRecordedAudio(blob,mime){
-  let audioStage='iniciando';
-  const k=key();
-  if(!k){status('Configura primero tu clave API de Gemini.');$('settings').open=true;return;}
-  if(!blob||blob.size<100){status('No se ha grabado audio suficiente','Habla unos segundos y vuelve a intentarlo.');return;}
-  if(busy)return;
-  busy=true;$('send').disabled=$('mic').disabled=true;
-  status('Procesando tu mensaje de voz…','Primero transcribo lo que has dicho');
-  try{
-    audioStage='leyendo la grabación';
-    const base64=await new Promise((resolve,reject)=>{
-      const reader=new FileReader();
-      reader.onload=()=>resolve(String(reader.result).split(',')[1]||'');
-      reader.onerror=()=>reject(new Error('No se pudo leer la grabación.'));
-      reader.readAsDataURL(blob);
-    });
-    if(!base64)throw new Error('La grabación está vacía. Vuelve a intentarlo.');
-    audioStage='seleccionando modelo Gemini';
-    const model=await chooseModel(k);
-    const audioPart={inline_data:{mime_type:mime||'audio/wav',data:base64}};
-    const transcribePrompt={text:'Transcribe literalmente el mensaje de voz del usuario en español. Devuelve únicamente la transcripción, sin responder a la pregunta, sin explicaciones ni comentarios. Si no se entiende, devuelve una frase breve indicando que no se ha entendido.'};
-    const transcribeCtl=new AbortController();
-    const transcribeTimer=setTimeout(()=>transcribeCtl.abort(),90000);
-    let transcribeRes;
-    try{
-      audioStage='transcribiendo el mensaje de voz';
-      transcribeRes=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
-        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},
-        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres un motor de transcripción. Transcribe el audio con precisión en español. Devuelve solo las palabras reconocidas.'}]},contents:[{role:'user',parts:[transcribePrompt,audioPart]}],generationConfig:{maxOutputTokens:300,temperature:0}}),
-        signal:transcribeCtl.signal
-      });
-    }catch(err){
-      if(err.name==='AbortError')throw new Error('Gemini ha tardado más de 90 segundos en transcribir el audio. Prueba con un mensaje más corto.');
-      throw err;
-    }finally{clearTimeout(transcribeTimer);}
-    const transcribeData=await transcribeRes.json();
-    if(!transcribeRes.ok)throw new Error((transcribeData.error?.message||('Gemini HTTP '+transcribeRes.status))+' · Modelo utilizado: '+(lastGeminiModel||model));
-    const transcript=(transcribeData.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim();
-    if(!transcript)throw new Error('No he podido entender el audio. Prueba a hablar más cerca del micrófono.');
-    bubble('🎙️ '+transcript,'user');
-    const weather=await weatherAnswer(transcript);
-    if(weather){history.push({role:'user',parts:[{text:transcript}]},{role:'model',parts:[{text:weather}]});if(history.length>16)history=history.slice(-16);bubble(weather,'ai');if(voiceEnabled){status('ATOM AI','Pronóstico meteorológico actualizado');speak(weather);}else{status('Pronóstico meteorológico actualizado','Pulsa ACTIVAR / PROBAR VOZ para escuchar la respuesta.');}return;}
-    audioStage='consultando información y preparando la respuesta';
-    status('ATOM está pensando…','Preparando tu respuesta');
-    const contents=history.concat([{role:'user',parts:[{text:transcript}]}]);
-    const answerCtl=new AbortController();
-    const answerTimer=setTimeout(()=>answerCtl.abort(),60000);
-    let answerRes;
-    try{
-      answerRes=await requestGemini('https://generativelanguage.googleapis.com/v1beta/models/'+encodeURIComponent(model)+':generateContent',{
-        method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':k},
-        body:JSON.stringify({systemInstruction:{parts:[{text:'Eres ATOM AI, un asistente útil. Responde siempre en español, de forma clara y directa. Esta respuesta de voz no utiliza Google Search: no inventes noticias, resultados deportivos, clasificaciones, precios ni otros datos actuales. Para el tiempo meteorológico, la aplicación consulta un servicio externo por separado. Si el usuario pide otra información que requiera actualidad o verificación web, indícale que la consulte en el chat de texto, que dispone de búsqueda.'}]},contents,generationConfig:{maxOutputTokens:500,temperature:.4}}),
-        signal:answerCtl.signal
-      });
-    }catch(err){
-      if(err.name==='AbortError')throw new Error('La respuesta ha tardado más de 60 segundos. Vuelve a intentarlo.');
-      throw err;
-    }finally{clearTimeout(answerTimer);}
-    const data=await answerRes.json();
-    if(!answerRes.ok)throw new Error((data.error?.message||('Gemini HTTP '+answerRes.status))+' · Modelo utilizado: '+(lastGeminiModel||model));
-    const answer=(data.candidates?.[0]?.content?.parts||[]).map(p=>p.text||'').join('').trim();
-    if(!answer)throw new Error('Gemini no ha devuelto una respuesta. Prueba otra vez.');
-    const sources=getGrounding(data);
-    history.push({role:'user',parts:[{text:transcript}]},{role:'model',parts:[{text:answer}]});
-    if(history.length>16)history=history.slice(-16);
-    bubble(answer,'ai',sources);showSearchSuggestions(data);
-    if(voiceEnabled){status('ATOM AI','Respuesta recibida');speak(answer);}else{status('Respuesta recibida en texto','Pulsa ACTIVAR / PROBAR VOZ para habilitar la voz en Safari.');}
-  }catch(e){
-    const detail=e?.message||String(e);
-    const diagnostic=(e?.name&&e.name!=='Error'?e.name+': ':'')+detail;
-    status('No se ha podido completar el mensaje de voz',audioStage+' · '+diagnostic);
-    bubble('Error de voz ('+audioStage+'): '+diagnostic,'ai');
-  }finally{busy=false;$('send').disabled=$('mic').disabled=false;}
-}
-async function stopRecording(){if(!recording)return;recording=false;clearTimeout(recordTimer);const chunks=audioChunks.slice();const rate=audioContext?.sampleRate||44100;try{audioProcessor?.disconnect();audioSource?.disconnect();audioMute?.disconnect();}catch(e){}if(audioStream)audioStream.getTracks().forEach(t=>t.stop());try{await audioContext?.close();}catch(e){}audioProcessor=audioSource=audioMute=audioContext=audioStream=null;audioChunks=[];$('mic').textContent='◉  HABLAR';const blob=encodeWav(chunks,rate);sendRecordedAudio(blob,'audio/wav');}
-async function startRecording(){
-  if(recording||startingRecording||busy)return;
-  if(!navigator.mediaDevices?.getUserMedia||!(window.AudioContext||window.webkitAudioContext)){
-    status('Micrófono no compatible','Usa el dictado del teclado del iPhone y pulsa Enviar.');
-    return;
-  }
-  startingRecording=true;
-  $('mic').disabled=true;
-  $('mic').textContent='INICIANDO…';
-  status('Activando micrófono…','Acepta el permiso si Safari lo solicita.');
-  try{
-    audioStream=await navigator.mediaDevices.getUserMedia({audio:{channelCount:1,echoCancellation:true,noiseSuppression:true,autoGainControl:true}});
-    const AC=window.AudioContext||window.webkitAudioContext;
-    audioContext=new AC();
-    await audioContext.resume();
-    audioSource=audioContext.createMediaStreamSource(audioStream);
-    audioProcessor=audioContext.createScriptProcessor(4096,1,1);
-    audioMute=audioContext.createGain();
-    audioMute.gain.value=0;
-    audioChunks=[];
-    audioProcessor.onaudioprocess=e=>{
-      if(recording)audioChunks.push(new Float32Array(e.inputBuffer.getChannelData(0)));
-    };
-    audioSource.connect(audioProcessor);
-    audioProcessor.connect(audioMute);
-    audioMute.connect(audioContext.destination);
-    recording=true;
-    $('mic').textContent='■  DETENER';
-    status('Te estoy escuchando…','Pulsa DETENER una sola vez para enviar el audio.');
-    recordTimer=setTimeout(stopRecording,30000);
-  }catch(e){
-    if(audioStream)audioStream.getTracks().forEach(t=>t.stop());
-    try{await audioContext?.close();}catch(x){}
-    audioStream=audioContext=audioSource=audioProcessor=audioMute=null;
-    recording=false;
-    $('mic').textContent='◉  HABLAR';
-    status('No se pudo acceder al micrófono',e.name==='NotAllowedError'?'Permite el micrófono para esta página en Ajustes de Safari.':'Comprueba el permiso del micrófono en Safari.');
-  }finally{
-    startingRecording=false;
-    $('mic').disabled=false;
-  }
-}
 $('mic').onclick=()=>{if(busy)return;const SpeechAPI=window.SpeechRecognition||window.webkitSpeechRecognition;if(!SpeechAPI){status('Dictado por voz no disponible en este navegador','Usa el micrófono del teclado para dictar tu pregunta.');return;}if(window.atomRecognizer){window.atomRecognizer.stop();return;}const rec=new SpeechAPI();window.atomRecognizer=rec;rec.lang='es-ES';rec.continuous=false;rec.interimResults=false;rec.onstart=()=>status('Te estoy escuchando…','Habla ahora');rec.onresult=e=>{const spoken=e.results?.[0]?.[0]?.transcript?.trim();if(spoken){$('prompt').value='';ask(spoken);}else status('No he entendido lo que has dicho','Vuelve a intentarlo.');};rec.onerror=e=>status('No se ha podido reconocer la voz',e.error||'Comprueba el permiso del micrófono.');rec.onend=()=>{window.atomRecognizer=null;if(!busy)$('mic').disabled=false;};try{rec.start();}catch(e){window.atomRecognizer=null;status('No se pudo activar el reconocimiento de voz',e.message||'Vuelve a intentarlo.');}};
 </script></body></html>
 <!-- Deploy retry: fresh GitHub Pages run -->
