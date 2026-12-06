@@ -170,9 +170,8 @@ function submitVoiceTranscript(text){
  ask(clean);
 }
 $('mic').onclick=()=>{
- const current=window.atomRecognizer;
- if(current){
-  try{current.stop();}catch(e){}
+ if(atomListening){
+  status('Sigue hablando','En Safari, deja de hablar y espera un instante; ATOM enviará la frase automáticamente.');
   return;
  }
  const SpeechAPI=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -181,66 +180,73 @@ $('mic').onclick=()=>{
  let rec;
  try{rec=new SpeechAPI();}catch(e){voiceFallback('No se pudo iniciar el reconocimiento de voz.');return;}
  let sessionTranscript='';
+ let sessionFinal='';
  let sessionSent=false;
- let sessionStopRequested=false;
  let sessionStarted=false;
  window.atomRecognizer=rec;
  atomListening=true;
- if('speechSynthesis'in window)window.speechSynthesis.cancel();
  rec.lang='es-ES';
  rec.continuous=false;
  rec.interimResults=true;
  rec.maxAlternatives=1;
- $('mic').textContent='■  DETENER';
+ $('mic').textContent='●  ESCUCHANDO';
  $('mic').disabled=false;
- status('Preparando el micrófono…','Si Safari solicita permiso, pulsa Permitir.');
+ status('Preparando el micrófono…','Activa la escucha y espera el aviso de voz.');
+ const startRecognition=()=>{
+  if(window.atomRecognizer!==rec)return;
+  try{rec.start();}
+  catch(e){
+   if(window.atomRecognizer===rec){window.atomRecognizer=null;atomListening=false;}
+   $('mic').textContent='◉  HABLAR';
+   voiceFallback('Safari no ha permitido iniciar el reconocimiento. Vuelve a intentarlo.');
+  }
+ };
+ // iOS Safari can leave subsequent SpeechRecognition sessions deaf.
+ // A short speechSynthesis utterance primes its audio session before each new session.
+ if('speechSynthesis'in window&&'SpeechSynthesisUtterance'in window){
+  try{
+   window.speechSynthesis.cancel();
+   const primer=new SpeechSynthesisUtterance('Te escucho');
+   primer.lang='es-ES';primer.rate=1.35;primer.volume=0.65;
+   primer.onend=()=>startRecognition();
+   primer.onerror=()=>startRecognition();
+   window.speechSynthesis.speak(primer);
+  }catch(e){startRecognition();}
+ }else startRecognition();
  rec.onstart=()=>{
   sessionStarted=true;
-  if(window.atomRecognizer===rec)status('Te estoy escuchando…','Habla con claridad. ATOM enviará tu frase al terminar.');
+  if(window.atomRecognizer===rec)status('Te estoy escuchando…','Habla con claridad. Cuando termines, guarda silencio un momento para enviar el mensaje.');
  };
  rec.onresult=e=>{
-  let finalText='';
-  let interimText='';
+  const finals=[];const interims=[];
   for(let i=0;i<e.results.length;i++){
    const result=e.results[i];
    const spoken=(result&&result[0]&&result[0].transcript||'').trim();
    if(!spoken)continue;
-   if(result.isFinal)finalText+=((finalText?' ':'')+spoken);
-   else interimText+=((interimText?' ':'')+spoken);
+   if(result.isFinal)finals.push(spoken);else interims.push(spoken);
   }
-  const combined=(finalText||interimText||'').trim();
-  if(combined){
-   sessionTranscript=combined;
-   if(window.atomRecognizer===rec)status('Te estoy escuchando…','He captado: '+combined);
-  }
-  if(finalText.trim()){
-   try{rec.stop();}catch(e){}
-  }
+  sessionFinal=finals.join(' ').trim();
+  sessionTranscript=(sessionFinal||interims.join(' ')).trim();
+  if(sessionTranscript&&window.atomRecognizer===rec)
+   status('Te estoy escuchando…','He captado: '+sessionTranscript+' — termina de hablar y espera.');
  };
- rec.onspeechstart=()=>{
-  if(window.atomRecognizer===rec)status('Te estoy escuchando…','He detectado tu voz. Sigue hablando.');
- };
- rec.onspeechend=()=>{
-  if(window.atomRecognizer===rec)status('Procesando tu voz…','Estoy convirtiendo lo que has dicho en texto.');
- };
- rec.onnomatch=()=>{
-  if(window.atomRecognizer===rec)status('No he entendido la frase','Habla un poco más despacio y vuelve a intentarlo.');
- };
+ rec.onspeechstart=()=>{if(window.atomRecognizer===rec)status('Te estoy escuchando…','He detectado tu voz.');};
+ rec.onspeechend=()=>{if(window.atomRecognizer===rec)status('Procesando tu voz…','Preparando la transcripción.');};
+ rec.onnomatch=()=>{if(window.atomRecognizer===rec)status('No he entendido la frase','Inténtalo otra vez hablando un poco más despacio.');};
  rec.onerror=e=>{
   const errors={
-   'not-allowed':'Safari ha bloqueado el micrófono. En Ajustes del iPhone > Apps > Safari > Micrófono, permite el acceso y vuelve a probar.',
-   'service-not-allowed':'El servicio de reconocimiento de voz no está permitido. Comprueba los permisos de Safari.',
+   'not-allowed':'Safari ha bloqueado el micrófono. Permite el acceso en Ajustes > Safari > Micrófono.',
+   'service-not-allowed':'El servicio de reconocimiento de voz no está permitido.',
    'audio-capture':'No se detecta un micrófono disponible.',
-   'no-speech':'No he detectado voz. Acerca el iPhone y vuelve a intentarlo.',
-   'network':'Safari no ha podido conectar con el servicio de reconocimiento. Comprueba Internet y vuelve a probar.',
-   'language-not-supported':'El reconocimiento en español no está disponible en este momento.',
-   'aborted':'La escucha se ha detenido.'
+   'no-speech':'No he detectado voz. Vuelve a intentarlo.',
+   'network':'Safari no ha podido conectar con el servicio de reconocimiento.',
+   'language-not-supported':'El reconocimiento en español no está disponible ahora.',
+   'aborted':'Safari interrumpió el reconocimiento.'
   };
-  if(window.atomRecognizer===rec&&e.error!=='aborted'&&!sessionStopRequested)
-   status('No se ha podido reconocer la voz',errors[e.error]||('Error de reconocimiento: '+(e.error||'desconocido')+'.'));
+  if(window.atomRecognizer===rec)status('No se ha podido reconocer la voz',errors[e.error]||('Error de reconocimiento: '+(e.error||'desconocido')+'.'));
  };
  rec.onend=()=>{
-  const transcript=sessionTranscript.trim();
+  const transcript=(sessionFinal||sessionTranscript).trim();
   const wasCurrent=window.atomRecognizer===rec;
   if(wasCurrent){
    window.atomRecognizer=null;
@@ -251,19 +257,10 @@ $('mic').onclick=()=>{
   if(transcript&&!sessionSent){
    sessionSent=true;
    submitVoiceTranscript(transcript);
-  }else if(wasCurrent&&!sessionStopRequested){
-   status('No se ha reconocido ninguna frase','Safari terminó la escucha sin entregar texto. Intenta de nuevo o usa el dictado del teclado.');
-  }else if(wasCurrent&&sessionStopRequested&&!transcript){
-   status('Escucha detenida','No se llegó a reconocer ninguna frase.');
+  }else if(wasCurrent){
+   status('Safari no ha entregado la transcripción','No se recibió texto del reconocimiento. Puedes volver a intentarlo o usar el dictado del teclado.');
   }
  };
- try{rec.start();}
- catch(e){
-  if(window.atomRecognizer===rec)window.atomRecognizer=null;
-  atomListening=false;
-  $('mic').textContent='◉  HABLAR';
-  voiceFallback('Safari no ha permitido iniciar el micrófono. Comprueba sus permisos.');
- }
 };
 </script><!-- Voice final-transcript submission patch -->\n</body></html>
 <!-- Deploy retry: fresh GitHub Pages run -->
