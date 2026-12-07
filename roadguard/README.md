@@ -38,3 +38,10 @@ El stream MJPEG es una primera versión de baja complejidad y consume más ancho
 
 ## Seguridad
 Monta el móvil de forma segura, configura la aplicación antes de conducir y no interactúes con ella durante la marcha.
+
+
+## Servidor de conexión ROADGUARD
+
+Se ha añadido un servicio Node.js en [`server/`](./server) para señalización WebRTC y recepción de clips con reenvío SFTP/FTPS. Consulta [las instrucciones de despliegue](./server/README.md).
+
+**Estado:** backend preparado en código; aún requiere despliegue con variables privadas y la integración del cliente Android para completar el vídeo iPhone → pantalla del coche. El servidor de señalización no retransmite por sí solo el vídeo en directo; para redes incompatibles con P2P hará falta TURN.
