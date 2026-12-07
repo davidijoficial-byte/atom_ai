@@ -32,6 +32,9 @@ import java.io.InputStreamReader;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
+import org.apache.commons.net.ftp.FTP;
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPFile;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Locale;
@@ -102,9 +105,11 @@ public class MainActivity extends Activity {
         Button url = button("URL M3U"); url.setOnClickListener(v -> showUrlDialog());
         Button file = button("Archivo M3U"); file.setOnClickListener(v -> openPlaylistPicker());
         Button server = button("Xtream"); server.setOnClickListener(v -> showServerDialog());
+        Button ftp = button("FTP"); ftp.setOnClickListener(v -> showFtpDialog());
         actions.addView(url,new LinearLayout.LayoutParams(0,dp(48),1));
         actions.addView(file,new LinearLayout.LayoutParams(0,dp(48),1));
         actions.addView(server,new LinearLayout.LayoutParams(0,dp(48),1));
+        actions.addView(ftp,new LinearLayout.LayoutParams(0,dp(48),1));
         root.addView(actions);
 
         status = text("Añade una lista IPTV para comenzar",12,Color.LTGRAY);
@@ -239,6 +244,84 @@ public class MainActivity extends Activity {
                 importPlaylist(playlist,"Servidor IPTV");
             }).show();
     }
+
+    private void showFtpDialog() {
+        LinearLayout form = new LinearLayout(this);
+        form.setPadding(dp(18),dp(8),dp(18),0);
+        form.setOrientation(LinearLayout.VERTICAL);
+        EditText host = field("Servidor FTP (IP o dominio)");
+        EditText port = field("Puerto (21 por defecto)");
+        port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        EditText user = field("Usuario FTP");
+        EditText pass = field("Contraseña FTP");
+        pass.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        EditText path = field("Carpeta remota (por ejemplo / o /listas)");
+        path.setText("/");
+        form.addView(host); form.addView(port); form.addView(user); form.addView(pass); form.addView(path);
+        new AlertDialog.Builder(this).setTitle("Importar desde servidor FTP").setView(form)
+            .setNegativeButton("Cancelar",null).setPositiveButton("Buscar listas",(d,w)->{
+                String h=host.getText().toString().trim();
+                String p=port.getText().toString().trim();
+                String u=user.getText().toString().trim();
+                String pw=pass.getText().toString();
+                String dir=path.getText().toString().trim();
+                if(h.isEmpty()||u.isEmpty()||pw.isEmpty()) { setStatus("Completa servidor, usuario y contraseña FTP."); return; }
+                if(dir.isEmpty()) dir="/";
+                int ftpPort=21;
+                try { if(!p.isEmpty()) ftpPort=Integer.parseInt(p); } catch(Exception ignored) {}
+                final int selectedPort=ftpPort;
+                final String selectedDir=dir;
+                setStatus("Conectando al servidor FTP…");
+                io.execute(() -> {
+                    FTPClient ftpClient=new FTPClient();
+                    try {
+                        ftpClient.setConnectTimeout(12000);
+                        ftpClient.setDataTimeout(15000);
+                        ftpClient.connect(h,selectedPort);
+                        if(!ftpClient.login(u,pw)) throw new Exception("Usuario o contraseña FTP incorrectos.");
+                        ftpClient.enterLocalPassiveMode();
+                        ftpClient.setFileType(FTP.BINARY_FILE_TYPE);
+                        FTPFile[] files=ftpClient.listFiles(selectedDir);
+                        ArrayList<String> names=new ArrayList<>();
+                        ArrayList<String> paths=new ArrayList<>();
+                        for(FTPFile f:files) {
+                            if(f.isFile() && (f.getName().toLowerCase(Locale.ROOT).endsWith(".m3u") || f.getName().toLowerCase(Locale.ROOT).endsWith(".m3u8"))) {
+                                names.add(f.getName());
+                                paths.add(selectedDir.replaceAll("/+$","")+"/"+f.getName());
+                            }
+                        }
+                        if(names.isEmpty()) throw new Exception("No se encontraron archivos .m3u o .m3u8 en esa carpeta.");
+                        main.post(() -> new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Selecciona una playlist FTP")
+                            .setItems(names.toArray(new String[0]),(dialog,which)->{
+                                final String remotePath=paths.get(which);
+                                setStatus("Descargando "+names.get(which)+" desde FTP…");
+                                io.execute(() -> {
+                                    try {
+                                        InputStream stream=ftpClient.retrieveFileStream(remotePath);
+                                        if(stream==null) throw new Exception("No se pudo descargar el archivo FTP.");
+                                        BufferedReader reader=new BufferedReader(new InputStreamReader(stream,"UTF-8"));
+                                        ArrayList<Channel> found=parseM3u(reader);
+                                        reader.close();
+                                        if(!ftpClient.completePendingCommand()) throw new Exception("La descarga FTP no terminó correctamente.");
+                                        main.post(() -> addChannels(found,"FTP · "+names.get(which)));
+                                    } catch(Exception ex) {
+                                        main.post(() -> setStatus("Error al leer playlist FTP: "+ex.getMessage()));
+                                    } finally {
+                                        try { if(ftpClient.isConnected()) { ftpClient.logout(); ftpClient.disconnect(); } } catch(Exception ignored) {}
+                                    }
+                                });
+                            }).setNegativeButton("Cancelar",(dialog,which)->{
+                                io.execute(() -> { try { if(ftpClient.isConnected()) { ftpClient.logout(); ftpClient.disconnect(); } } catch(Exception ignored) {} });
+                            }).show());
+                    } catch(Exception ex) {
+                        try { if(ftpClient.isConnected()) { ftpClient.logout(); ftpClient.disconnect(); } } catch(Exception ignored) {}
+                        main.post(() -> setStatus("No se pudo conectar por FTP: "+ex.getMessage()));
+                    }
+                });
+            }).show();
+    }
+
     private EditText field(String hint) { EditText e=new EditText(this); e.setTextColor(Color.WHITE); e.setHintTextColor(Color.GRAY); e.setHint(hint); e.setSingleLine(true); return e; }
     private String enc(String s) { try { return URLEncoder.encode(s,"UTF-8"); } catch(Exception e) { return s; } }
 
