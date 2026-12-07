@@ -130,6 +130,27 @@ public class MainActivity extends Activity {
         return "IP_NO_DISPONIBLE";
     }
 
+    private String tailscaleAddress() {
+        try {
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            while (interfaces.hasMoreElements()) {
+                NetworkInterface ni = interfaces.nextElement();
+                if (!ni.isUp() || ni.isLoopback()) continue;
+                Enumeration<InetAddress> addresses = ni.getInetAddresses();
+                while (addresses.hasMoreElements()) {
+                    InetAddress address = addresses.nextElement();
+                    if (!(address instanceof Inet4Address) || address.isLoopbackAddress()) continue;
+                    byte[] bytes = address.getAddress();
+                    int first = bytes[0] & 0xff;
+                    int second = bytes[1] & 0xff;
+                    if (first == 100 && second >= 64 && second <= 127)
+                        return address.getHostAddress();
+                }
+            }
+        } catch (Exception ignored) {}
+        return "";
+    }
+
     private synchronized boolean beginClip(String name) {
         try {
             if (activeClipOutput != null) activeClipOutput.close();
@@ -205,6 +226,10 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public String getSignalUrl() {
             return "ws://" + localAddress() + ":" + SIGNAL_PORT;
+        }
+        @JavascriptInterface public String getTailscaleSignalUrl() {
+            String address = tailscaleAddress();
+            return address.isEmpty() ? "" : "ws://" + address + ":" + SIGNAL_PORT;
         }
         @JavascriptInterface public void publishFrame(String encoded) {
             try {
