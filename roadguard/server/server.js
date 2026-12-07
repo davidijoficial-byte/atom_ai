@@ -113,7 +113,7 @@ const server = http.createServer(async (req, res) => {
   }
   const url = new URL(req.url, 'http://localhost');
   if (req.method === 'GET' && url.pathname === '/health') {
-    return sendJson(res, 200, { service: 'ROADGUARD relay', status: 'ok', signaling: true, clipUpload: Boolean(process.env.UPLOAD_PROTOCOL), version: '0.1.0' });
+    return sendJson(res, 200, { service: 'ROADGUARD relay', status: 'ok', signaling: Boolean(API_TOKEN), clipUpload: Boolean(process.env.UPLOAD_PROTOCOL), version: '0.1.0' });
   }
   if (req.method === 'POST' && url.pathname === '/api/clips') {
     if (!authorized(req)) return sendJson(res, 401, { error: 'Token no válido' });
