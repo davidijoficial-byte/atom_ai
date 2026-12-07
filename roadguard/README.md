@@ -16,16 +16,14 @@ Aplicación Android independiente para usar un teléfono como dashcam y otra pan
 ## Cómo configurarlo
 
 1. Instala Tailscale en el móvil dashcam y en la pantalla Android/Android TV. Inicia sesión en ambos con la misma cuenta y comprueba que aparecen conectados en la misma red Tailscale. Tailscale admite Android 8 o posterior, incluido Android TV ([guía oficial](https://tailscale.com/docs/install/android)).
-
 2. Instala la APK ROADGUARD en el móvil Android que hará de dashcam.
-9. En ese móvil, abre **Destino directo del móvil dashcam**.
-3. Selecciona SFTP (recomendado), FTPS o FTP.
-10. Introduce host, puerto, usuario, contraseña, carpeta remota y, para SFTP, huella SHA-256.
-5. Activa **Subida automática** y guarda la configuración.
-6. Inicia la cámara y graba un clip. Al detenerlo, se guarda localmente y se añade a la cola de subida.
-7. Si no hay conexión, el móvil conserva el clip y WorkManager reintenta cuando vuelve la red.
+3. En ese móvil, abre **Destino directo del móvil dashcam**.
+4. Selecciona SFTP (recomendado), FTPS o FTP.
+5. Introduce host, puerto, usuario, contraseña, carpeta remota y, para SFTP, huella SHA-256.
+6. Activa **Subida automática** y guarda la configuración.
+7. Inicia la cámara y graba un clip. Al detenerlo, se guarda localmente y se añade a la cola de subida.
 8. En la pantalla receptora, selecciona **Modo receptor**. En el móvil emisor, activa cámara y micrófono y copia la dirección `ws://100.x.x.x:8766` (IP Tailscale) que aparece en el estado.
-9. Introduce esa dirección en **Dirección Tailscale del móvil emisor** en la TV, deja la sala `coche` y pulsa **Conectar stream**. El vídeo y audio viajan cifrados por la red privada Tailscale, incluso si los dispositivos usan redes diferentes.
+9. Introduce esa dirección en **Dirección Tailscale del móvil emisor** en la TV, deja la sala `coche` y pulsa **Conectar stream**. El vídeo y audio viajan por la red privada Tailscale, incluso si los dispositivos usan redes diferentes.
 
 **Importante:** configura las credenciales en el móvil dashcam, no en la pantalla del coche. La pantalla solo recibe el vídeo local.
 
