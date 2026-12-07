@@ -9,7 +9,7 @@ import java.net.InetSocketAddress;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 
-/** Local-only WebRTC signaling over the dashcam phone's Wi-Fi network. */
+/** WebRTC signaling hosted on the dashcam phone and reachable over its Tailscale interface. */
 public class DirectSignalServer extends WebSocketServer {
     private final Map<WebSocket, String> rooms = new ConcurrentHashMap<>();
     private final Map<WebSocket, String> roles = new ConcurrentHashMap<>();
