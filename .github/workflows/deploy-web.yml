@@ -1,7 +1,7 @@
-name: Deploy ATOM AI Web
+name: Deploy MATCHLIVE Web
 on:
   push:
-    branches: [main]
+    branches: ["matchlive"]
     paths:
       - "web/**"
       - ".github/workflows/deploy-web.yml"
@@ -11,8 +11,8 @@ permissions:
   pages: write
   id-token: write
 concurrency:
-  group: "pages-deploy"
-  cancel-in-progress: false
+  group: "pages-matchlive"
+  cancel-in-progress: true
 jobs:
   deploy:
     environment:
