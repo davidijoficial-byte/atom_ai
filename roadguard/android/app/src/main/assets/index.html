@@ -74,25 +74,26 @@ async function makePeer(){
 $('startCamera').onclick=async()=>{try{
  if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('El WebView no ofrece acceso multimedia. Actualiza Android System WebView y Chrome.');
  const videoConstraints={facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}};
- // Abrir primero la cámara y después el micrófono evita que algunos WebView fallen
- // al negociar ambos dispositivos físicos dentro de una única petición.
- stream=await navigator.mediaDevices.getUserMedia({video:videoConstraints,audio:false});
- let audioStream=null,audioError=null;
- const audioAttempts=[
-  {audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false},video:false},
-  {audio:true,video:false}
+ // Solicitar cámara y micrófono en una única sesión para evitar que WebView
+ // reserve el dispositivo de vídeo y después falle al abrir la fuente de audio.
+ const attempts=[
+  {video:videoConstraints,audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true}},
+  {video:{facingMode:{ideal:'environment'}},audio:true}
  ];
- for(const constraints of audioAttempts){
-  try{audioStream=await navigator.mediaDevices.getUserMedia(constraints);if(audioStream.getAudioTracks().length)break;audioStream.getTracks().forEach(t=>t.stop());audioStream=null;audioError=new Error('Android no ha entregado ninguna pista de micrófono.')}
-  catch(err){audioError=err;audioStream=null}
+ let captureError=null;
+ for(const constraints of attempts){
+  try{
+   stream=await navigator.mediaDevices.getUserMedia(constraints);
+   if(stream.getVideoTracks().length&&stream.getAudioTracks().length)break;
+   stream.getTracks().forEach(track=>track.stop());stream=null;
+   captureError=new Error('Android no ha proporcionado simultáneamente vídeo y audio.');
+  }catch(err){captureError=err;stream=null}
  }
- if(!audioStream||!audioStream.getAudioTracks().length){
-  stream.getTracks().forEach(t=>t.stop());stream=null;
-  const n=audioError&&audioError.name?audioError.name:'NotReadableError';
-  const m=audioError&&audioError.message?audioError.message:'No se pudo abrir la fuente de audio.';
-  throw new Error('La cámara funciona, pero Android no permite abrir el micrófono ('+n+': '+m+'). Revisa el acceso global al micrófono, cierra otras apps que graben audio y vuelve a intentarlo.');
+ if(!stream||!stream.getVideoTracks().length||!stream.getAudioTracks().length){
+  const n=captureError&&captureError.name?captureError.name:'NotReadableError';
+  const m=captureError&&captureError.message?captureError.message:'No se pudo abrir la cámara y el micrófono.';
+  throw new Error('Android no ha podido iniciar cámara y micrófono en la misma sesión ('+n+': '+m+'). Comprueba el interruptor de privacidad del micrófono y que ninguna otra aplicación esté usando la cámara o el audio.');
  }
- audioStream.getAudioTracks().forEach(track=>stream.addTrack(track));
  $('localVideo').srcObject=stream;$('cameraPlaceholder').classList.add('hidden');$('stopCamera').disabled=false;$('recordBtn').disabled=false;
  const t=stream.getVideoTracks()[0].getSettings();$('resolution').textContent=(t.width||'?')+'×'+(t.height||'?');
  const a=stream.getAudioTracks()[0].getSettings();
