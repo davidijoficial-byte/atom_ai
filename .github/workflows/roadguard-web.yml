@@ -1,4 +1,5 @@
 name: Publish ROADGUARD Web
+# Deploys the iPhone-compatible PWA from roadguard/web
 on:
   push:
     branches: [roadguard]
