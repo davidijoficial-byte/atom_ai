@@ -7,6 +7,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.graphics.Color;
 import android.view.Gravity;
+import android.content.pm.ActivityInfo;
 import android.view.View;
 import android.view.WindowManager;
 import android.widget.*;
@@ -36,9 +37,13 @@ public class MainActivity extends Activity {
     private final ArrayList<Channel> channels = new ArrayList<>();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
     private final Handler main = new Handler(Looper.getMainLooper());
-    private LinearLayout channelList;
+    private LinearLayout channelList, rootLayout;
     private TextView status;
     private PlayerView playerView;
+    private FrameLayout playerFrame;
+    private View headerView, actionsView, listTitleView, channelScroll;
+    private Button fullscreenButton;
+    private boolean fullscreenMode = false;
     private ExoPlayer player;
     private Channel playing;
     private int fallbackAttempts = 0;
@@ -71,9 +76,9 @@ public class MainActivity extends Activity {
     }
 
     private void buildInterface() {
-        LinearLayout root = new LinearLayout(this); root.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout root = new LinearLayout(this); rootLayout = root; root.setOrientation(LinearLayout.VERTICAL);
         root.setPadding(dp(14),dp(10),dp(14),dp(8)); root.setBackgroundColor(Color.rgb(8,12,24));
-        LinearLayout header = new LinearLayout(this); header.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout header = new LinearLayout(this); headerView = header; header.setGravity(Gravity.CENTER_VERTICAL);
         TextView brand = text("MATCH",22,Color.WHITE); brand.setTypeface(null,1);
         TextView live = text("LIVE",22,Color.rgb(65,155,255)); live.setTypeface(null,1);
         header.addView(brand); header.addView(live);
@@ -81,7 +86,7 @@ public class MainActivity extends Activity {
         subtitle.setPadding(dp(12),0,0,0); header.addView(subtitle);
         root.addView(header,new LinearLayout.LayoutParams(-1,dp(42)));
 
-        LinearLayout actions = new LinearLayout(this); actions.setOrientation(LinearLayout.HORIZONTAL);
+        LinearLayout actions = new LinearLayout(this); actionsView = actions; actions.setOrientation(LinearLayout.HORIZONTAL);
         Button url = button("Importar URL M3U"); url.setOnClickListener(v -> showUrlDialog());
         Button server = button("Servidor IP / Puerto"); server.setOnClickListener(v -> showServerDialog());
         actions.addView(url,new LinearLayout.LayoutParams(0,dp(48),1));
@@ -94,11 +99,19 @@ public class MainActivity extends Activity {
         playerView = new PlayerView(this);
         playerView.setUseController(true);
         playerView.setBackgroundColor(Color.BLACK);
-        root.addView(playerView,new LinearLayout.LayoutParams(-1,0,0.9f));
+        playerFrame = new FrameLayout(this);
+        playerFrame.setBackgroundColor(Color.BLACK);
+        playerFrame.addView(playerView,new FrameLayout.LayoutParams(-1,-1));
+        fullscreenButton = button("⛶ Pantalla completa");
+        FrameLayout.LayoutParams fullParams = new FrameLayout.LayoutParams(-2,dp(44),Gravity.TOP|Gravity.RIGHT);
+        fullParams.setMargins(0,dp(8),dp(8),0);
+        playerFrame.addView(fullscreenButton,fullParams);
+        fullscreenButton.setOnClickListener(v -> toggleFullscreen());
+        root.addView(playerFrame,new LinearLayout.LayoutParams(-1,0,0.9f));
 
-        TextView listTitle = text("CANALES DISPONIBLES",14,Color.WHITE); listTitle.setTypeface(null,1);
+        TextView listTitle = text("CANALES DISPONIBLES",14,Color.WHITE); listTitleView = listTitle; listTitle.setTypeface(null,1);
         listTitle.setPadding(0,dp(8),0,dp(5)); root.addView(listTitle);
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new ScrollView(this); channelScroll = scroll;
         channelList = new LinearLayout(this); channelList.setOrientation(LinearLayout.VERTICAL);
         scroll.addView(channelList);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1.1f));
@@ -108,6 +121,30 @@ public class MainActivity extends Activity {
         player.addListener(new Player.Listener() {
             @Override public void onPlayerError(PlaybackException error) { tryFallback(); }
         });
+    }
+
+    private void toggleFullscreen() {
+        if (!fullscreenMode) {
+            fullscreenMode = true;
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE);
+            headerView.setVisibility(View.GONE); actionsView.setVisibility(View.GONE);
+            status.setVisibility(View.GONE); listTitleView.setVisibility(View.GONE); channelScroll.setVisibility(View.GONE);
+            rootLayout.setPadding(0,0,0,0);
+            playerFrame.setLayoutParams(new LinearLayout.LayoutParams(-1,-1));
+            fullscreenButton.setText("✕ Salir de pantalla completa");
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE);
+        } else {
+            fullscreenMode = false;
+            setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+            headerView.setVisibility(View.VISIBLE); actionsView.setVisibility(View.VISIBLE);
+            status.setVisibility(View.VISIBLE); listTitleView.setVisibility(View.VISIBLE); channelScroll.setVisibility(View.VISIBLE);
+            rootLayout.setPadding(dp(14),dp(10),dp(14),dp(8));
+            playerFrame.setLayoutParams(new LinearLayout.LayoutParams(-1,0,0.9f));
+            fullscreenButton.setText("⛶ Pantalla completa");
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_VISIBLE);
+            getWindow().setStatusBarColor(Color.rgb(8,12,24));
+            getWindow().setNavigationBarColor(Color.rgb(8,12,24));
+        }
     }
 
     private void showUrlDialog() {
@@ -226,6 +263,7 @@ public class MainActivity extends Activity {
     }
     private void setStatus(String s) { if(status!=null) status.setText(s); }
     @Override public void onBackPressed() {
+        if (fullscreenMode) { toggleFullscreen(); return; }
         if(player!=null&&player.isPlaying()) { player.pause(); }
         else super.onBackPressed();
     }
