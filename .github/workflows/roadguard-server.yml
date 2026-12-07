@@ -20,11 +20,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-          cache: npm
-          cache-dependency-path: roadguard/server/package.json
-      - name: Install server dependencies
-        working-directory: roadguard/server
-        run: npm install --omit=dev
       - name: Check server JavaScript syntax
         working-directory: roadguard/server
         run: npm run check
