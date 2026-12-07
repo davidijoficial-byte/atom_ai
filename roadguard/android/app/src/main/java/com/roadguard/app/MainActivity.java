@@ -11,16 +11,26 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+
+import androidx.work.Constraints;
+import androidx.work.Data;
+import androidx.work.NetworkType;
+import androidx.work.OneTimeWorkRequest;
+import androidx.work.WorkManager;
+import androidx.work.BackoffPolicy;
+
 import fi.iki.elonen.NanoHTTPD;
 
+import org.json.JSONObject;
+
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.PipedInputStream;
-import java.io.PipedOutputStream;
 import java.net.Inet4Address;
 import java.net.NetworkInterface;
 import java.net.InetAddress;
 import java.util.Enumeration;
+import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private WebView webView;
@@ -29,9 +39,14 @@ public class MainActivity extends Activity {
     private static volatile byte[] latestFrame;
     private static final int REQUEST_MEDIA = 71;
     private static final int STREAM_PORT = 8765;
+    private File queueDir;
+    private File activeClip;
+    private FileOutputStream activeClipOutput;
 
     @Override public void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        queueDir = new File(getFilesDir(), "roadguard-queue");
+        if (!queueDir.exists()) queueDir.mkdirs();
         webView = new WebView(this);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -81,6 +96,56 @@ public class MainActivity extends Activity {
         return "IP_NO_DISPONIBLE";
     }
 
+    private synchronized boolean beginClip(String name) {
+        try {
+            if (activeClipOutput != null) activeClipOutput.close();
+            String safe = name == null ? "ROADGUARD_clip.webm" : name.replaceAll("[^A-Za-z0-9._-]", "_");
+            if (!safe.toLowerCase().endsWith(".webm")) safe += ".webm";
+            activeClip = new File(queueDir, System.currentTimeMillis() + "_" + safe);
+            activeClipOutput = new FileOutputStream(activeClip, false);
+            return true;
+        } catch (Exception e) { activeClip = null; activeClipOutput = null; return false; }
+    }
+
+    private synchronized boolean appendClipChunk(String encoded) {
+        try {
+            if (activeClipOutput == null || encoded == null || encoded.length() > 90000) return false;
+            byte[] data = Base64.decode(encoded, Base64.DEFAULT);
+            activeClipOutput.write(data);
+            return true;
+        } catch (Exception e) { return false; }
+    }
+
+    private synchronized boolean finishClip() {
+        try {
+            if (activeClipOutput == null || activeClip == null) return false;
+            activeClipOutput.flush();
+            activeClipOutput.getFD().sync();
+            activeClipOutput.close();
+            File ready = activeClip;
+            activeClipOutput = null;
+            activeClip = null;
+            if (ready.length() == 0) { ready.delete(); return false; }
+            enqueueUpload(ready);
+            return true;
+        } catch (Exception e) {
+            try { if (activeClipOutput != null) activeClipOutput.close(); } catch (Exception ignored) {}
+            activeClipOutput = null;
+            if (activeClip != null) activeClip.delete();
+            activeClip = null;
+            return false;
+        }
+    }
+
+    private void enqueueUpload(File file) {
+        Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
+        Data input = new Data.Builder().putString("file_path", file.getAbsolutePath()).build();
+        OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(ClipUploadWorker.class)
+                .setInputData(input).setConstraints(constraints)
+                .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build();
+        WorkManager.getInstance(getApplicationContext()).enqueue(request);
+    }
+
     private class CameraBridge {
         @JavascriptInterface public String getStreamUrl() {
             return "http://" + localAddress() + ":" + STREAM_PORT + "/live.mjpg";
@@ -92,6 +157,32 @@ public class MainActivity extends Activity {
                 if (frame.length > 240000) return;
                 latestFrame = frame;
             } catch (Exception ignored) {}
+        }
+        @JavascriptInterface public boolean saveServerSettings(String type, String host, String port,
+                String user, String password, String path, String fingerprint, boolean autoUpload) {
+            try {
+                JSONObject cfg = new JSONObject();
+                cfg.put("type", type == null ? "" : type);
+                cfg.put("host", host == null ? "" : host.trim());
+                cfg.put("port", port == null ? 0 : Integer.parseInt(port.trim()));
+                cfg.put("user", user == null ? "" : user);
+                cfg.put("password", password == null ? "" : password);
+                cfg.put("path", path == null ? "/" : path);
+                cfg.put("fingerprint", fingerprint == null ? "" : fingerprint.trim());
+                cfg.put("autoUpload", autoUpload);
+                SecureConfig.save(MainActivity.this, cfg);
+                return true;
+            } catch (Exception e) { return false; }
+        }
+        @JavascriptInterface public boolean beginClip(String name) { return MainActivity.this.beginClip(name); }
+        @JavascriptInterface public boolean appendClipChunk(String encoded) { return MainActivity.this.appendClipChunk(encoded); }
+        @JavascriptInterface public boolean finishClip() { return MainActivity.this.finishClip(); }
+        @JavascriptInterface public void cancelClip() {
+            synchronized (MainActivity.this) {
+                try { if (activeClipOutput != null) activeClipOutput.close(); } catch (Exception ignored) {}
+                if (activeClip != null) activeClip.delete();
+                activeClipOutput = null; activeClip = null;
+            }
         }
     }
 
@@ -107,8 +198,8 @@ public class MainActivity extends Activity {
             }
             if ("/live.mjpg".equals(uri)) {
                 try {
-                    PipedInputStream input = new PipedInputStream(65536);
-                    PipedOutputStream output = new PipedOutputStream(input);
+                    java.io.PipedInputStream input = new java.io.PipedInputStream(65536);
+                    java.io.PipedOutputStream output = new java.io.PipedOutputStream(input);
                     Thread producer = new Thread(() -> {
                         try {
                             while (!Thread.currentThread().isInterrupted()) {
