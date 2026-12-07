@@ -246,37 +246,44 @@ public class MainActivity extends Activity {
     }
 
     private void showFtpDialog() {
+        android.content.SharedPreferences prefs=getSharedPreferences("matchlive_ftp",MODE_PRIVATE);
         LinearLayout form = new LinearLayout(this);
         form.setPadding(dp(18),dp(8),dp(18),0);
         form.setOrientation(LinearLayout.VERTICAL);
-        EditText host = field("Servidor FTP (IP o dominio)");
+        EditText host = field("IP o dominio FTP (sin ftp://)");
+        host.setText(prefs.getString("host",""));
         EditText port = field("Puerto (21 por defecto)");
         port.setInputType(InputType.TYPE_CLASS_NUMBER);
+        port.setText(prefs.getString("port","21"));
         EditText user = field("Usuario FTP");
+        user.setText(prefs.getString("user",""));
         EditText pass = field("Contraseña FTP");
         pass.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
         EditText path = field("Carpeta remota (por ejemplo / o /listas)");
-        path.setText("/");
+        path.setText(prefs.getString("path","/"));
         form.addView(host); form.addView(port); form.addView(user); form.addView(pass); form.addView(path);
-        new AlertDialog.Builder(this).setTitle("Importar desde servidor FTP").setView(form)
+        new AlertDialog.Builder(this).setTitle("Conectar a servidor FTP").setView(form)
             .setNegativeButton("Cancelar",null).setPositiveButton("Buscar listas",(d,w)->{
-                String h=host.getText().toString().trim();
+                String h=host.getText().toString().trim().replaceFirst("(?i)^ftp://","");
                 String p=port.getText().toString().trim();
                 String u=user.getText().toString().trim();
                 String pw=pass.getText().toString();
                 String dir=path.getText().toString().trim();
-                if(h.isEmpty()||u.isEmpty()||pw.isEmpty()) { setStatus("Completa servidor, usuario y contraseña FTP."); return; }
+                if(h.isEmpty()||u.isEmpty()||pw.isEmpty()) { setStatus("Completa IP/dominio, usuario y contraseña FTP."); return; }
                 if(dir.isEmpty()) dir="/";
                 int ftpPort=21;
                 try { if(!p.isEmpty()) ftpPort=Integer.parseInt(p); } catch(Exception ignored) {}
+                if(ftpPort<1||ftpPort>65535) { setStatus("El puerto debe estar entre 1 y 65535."); return; }
                 final int selectedPort=ftpPort;
                 final String selectedDir=dir;
-                setStatus("Conectando al servidor FTP…");
+                prefs.edit().putString("host",h).putString("port",String.valueOf(ftpPort))
+                    .putString("user",u).putString("path",dir).apply();
+                setStatus("Conectando a "+h+":"+selectedPort+"…");
                 io.execute(() -> {
                     FTPClient ftpClient=new FTPClient();
                     try {
                         ftpClient.setConnectTimeout(12000);
-                        ftpClient.setDataTimeout(15000);
+                        ftpClient.setDataTimeout(20000);
                         ftpClient.connect(h,selectedPort);
                         if(!ftpClient.login(u,pw)) throw new Exception("Usuario o contraseña FTP incorrectos.");
                         ftpClient.enterLocalPassiveMode();
@@ -285,9 +292,11 @@ public class MainActivity extends Activity {
                         ArrayList<String> names=new ArrayList<>();
                         ArrayList<String> paths=new ArrayList<>();
                         for(FTPFile f:files) {
-                            if(f.isFile() && (f.getName().toLowerCase(Locale.ROOT).endsWith(".m3u") || f.getName().toLowerCase(Locale.ROOT).endsWith(".m3u8"))) {
+                            String lower=f.getName().toLowerCase(Locale.ROOT);
+                            if(f.isFile() && (lower.endsWith(".m3u") || lower.endsWith(".m3u8"))) {
                                 names.add(f.getName());
-                                paths.add(selectedDir.replaceAll("/+$","")+"/"+f.getName());
+                                String base=selectedDir.endsWith("/")?selectedDir:selectedDir+"/";
+                                paths.add(base+f.getName());
                             }
                         }
                         if(names.isEmpty()) throw new Exception("No se encontraron archivos .m3u o .m3u8 en esa carpeta.");
