@@ -217,7 +217,9 @@ public class MainActivity extends Activity {
                     }, "Roadguard-MJPEG");
                     producer.setDaemon(true);
                     producer.start();
-                    return newChunkedResponse(Response.Status.OK, "multipart/x-mixed-replace; boundary=frame", input);
+                    Response response = newChunkedResponse(Response.Status.OK, "multipart/x-mixed-replace; boundary=frame", input);
+                    response.addHeader("Access-Control-Allow-Origin", "*");
+                    return response;
                 } catch (IOException e) {
                     return newFixedLengthResponse(Response.Status.INTERNAL_ERROR, "text/plain", "Stream error");
                 }
