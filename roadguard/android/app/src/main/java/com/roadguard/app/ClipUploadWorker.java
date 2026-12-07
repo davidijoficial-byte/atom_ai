@@ -22,7 +22,6 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.IOException;
 import java.security.MessageDigest;
-import java.util.Arrays;
 
 public class ClipUploadWorker extends Worker {
     public ClipUploadWorker(@NonNull Context context, @NonNull WorkerParameters params) {
@@ -53,7 +52,8 @@ public class ClipUploadWorker extends Worker {
             if (!file.delete() && file.exists()) throw new IOException("El archivo se envió, pero no se pudo retirar de la cola local");
             return Result.success();
         } catch (Exception error) {
-            if (getRunAttemptCount() >= 8) return Result.failure();
+            // Keep the clip in the private queue and retry until the destination is reachable.
+            // WorkManager persists this work across app restarts and applies exponential backoff.
             return Result.retry();
         }
     }
