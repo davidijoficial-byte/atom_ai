@@ -42,7 +42,8 @@ async function sendBlobToNative(blob,name,statusId){const cfg=JSON.parse(localSt
 async function connectSignaling(role){
  const url=role==='camera'&&window.RoadguardNative&&window.RoadguardNative.getSignalUrl?window.RoadguardNative.getSignalUrl():$('signalUrl').value.trim();
  const room=$('signalRoom').value.trim()||'coche';
- if(!url||!room)throw new Error('Tailscale no está conectado en el móvil emisor o falta el nombre de sala. Abre Tailscale y vuelve a intentarlo.');
+ if(role==='camera'&&!url)throw new Error('No detecto la IP de Tailscale. Abre Tailscale en este móvil y comprueba que aparece conectado.');
+ if(!url||!room)throw new Error('Falta la dirección Tailscale del móvil emisor o el nombre de sala.');
  if(!/^ws:\/\//i.test(url))throw new Error('La dirección Tailscale debe comenzar por ws://');
  if(signalSocket)signalSocket.close();
  signalSocket=new WebSocket(url);
@@ -117,7 +118,7 @@ $('startCamera').onclick=async()=>{try{
  const t=stream.getVideoTracks()[0].getSettings();$('resolution').textContent=(t.width||'?')+'×'+(t.height||'?');
  const a=stream.getAudioTracks()[0].getSettings();
  status('cameraStatus','Cámara y micrófono activos. Audio conectado correctamente.','good');
- if(window.RoadguardNative&&window.RoadguardNative.getSignalUrl){const localSignal=window.RoadguardNative.getSignalUrl();$('signalUrl').value=localSignal;status('cameraStatus','Cámara y micrófono activos. Dirección Tailscale para la pantalla del coche: '+localSignal+' · Conectando receptor…','good');try{await connectSignaling('camera')}catch(signalError){status('cameraStatus','Cámara y micrófono activos. Para conectar la TV usa '+localSignal+' en modo receptor. '+signalError.message,'warn')}}
+ if(window.RoadguardNative&&window.RoadguardNative.getSignalUrl){const localSignal=window.RoadguardNative.getSignalUrl();$('signalUrl').value=localSignal;if(!localSignal){status('cameraStatus','Cámara y micrófono activos, pero Tailscale no está conectado. Abre Tailscale y vuelve a iniciar la conexión.','warn')}else{status('cameraStatus','Cámara y micrófono activos. Dirección Tailscale para la pantalla del coche: '+localSignal+' · Conectando receptor…','good');try{await connectSignaling('camera')}catch(signalError){status('cameraStatus','Cámara y micrófono activos. En la TV introduce '+localSignal+' en modo receptor. '+signalError.message,'warn')}}}
  }catch(e){
  if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
  const name=e&&e.name?e.name:'Error',message=e&&e.message?e.message:String(e);
