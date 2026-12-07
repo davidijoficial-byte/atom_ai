@@ -316,7 +316,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (cameraServer != null) cameraServer.stop();
-        if (directSignalServer != null) directSignalServer.stop();
+        if (directSignalServer != null) { try { directSignalServer.stop(); } catch (InterruptedException ignored) { Thread.currentThread().interrupt(); } }
         latestFrame = null;
         if (webView != null) { webView.loadUrl("about:blank"); webView.destroy(); }
         super.onDestroy();
