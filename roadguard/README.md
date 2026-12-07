@@ -1,47 +1,50 @@
 # ROADGUARD
 
-Aplicación Android independiente para usar un teléfono como cámara de carretera y otra pantalla Android como receptor y centro de envío.
+Aplicación Android independiente para usar un teléfono como dashcam y otra pantalla Android como receptor de vídeo local.
 
-## Estado de desarrollo
-### v0.3 — recepción y cola nativa de subida
-- Modo cámara: usa la cámara trasera del teléfono con permiso del usuario.
-- El teléfono publica fotogramas JPEG como un stream MJPEG por HTTP en el puerto `8765`.
-- URL local anunciada por la aplicación: `http://IP-DEL-MÓVIL:8765/live.mjpg`.
-- Modo receptor: la pantalla Android del coche recibe y muestra la señal MJPEG en la misma red Wi-Fi.
-- El receptor puede grabar la señal recibida como clip WebM y enviarla automáticamente a su destino configurado.
-- El emisor también puede grabar clips locales y enviarlos.
-- Endpoint de comprobación: `/health`; captura individual: `/live.jpg`.
-- Los clips se copian por fragmentos a una cola privada de la aplicación Android.
-- Cola de subida con WorkManager: requiere red, persiste tras cerrar la app y reintenta automáticamente con espera exponencial.
-- Subida FTP, FTPS explícito y SFTP.
-- Credenciales y parámetros del servidor se cifran con AES-GCM y una clave guardada en Android Keystore.
-- SFTP exige una huella SHA-256 fijada para verificar la identidad del servidor.
+## Arquitectura actual (sin servidor intermedio)
 
-## Próximas fases
-1. Grabación segmentada MP4 fiable en segundo plano, con bucle y conservación de clips protegidos.
-2. Envío automático continuo desde el receptor, incluyendo segmentación y recuperación de grabaciones tras reinicio.
-3. Salida de vídeo en directo RTMP y SRT.
-4. Reconexión automática del stream móvil-pantalla, gestión térmica/energética y pruebas en dispositivos reales.
-5. Pruebas de integridad, estado de cola y publicación de APK.
+- **Móvil dashcam:** abre la cámara, muestra la vista previa y emite MJPEG por la Wi-Fi local.
+- **Pantalla Android del coche:** recibe y muestra el MJPEG del móvil en la misma red.
+- **Subida de grabaciones:** el propio móvil dashcam guarda los clips y los envía directamente al servidor FTP, FTPS o SFTP configurado.
+- **No hace falta Railway, Render, VPS ni el servidor relay de esta carpeta para enviar grabaciones.**
+- Las credenciales de destino se guardan cifradas con Android Keystore.
+- SFTP requiere la huella SHA-256 del servidor para verificar su identidad.
+- WorkManager conserva los trabajos y reintenta las subidas cuando vuelve la conexión.
+- Los clips pendientes se guardan en el almacenamiento privado de la aplicación y se vuelven a poner en cola al abrir la app o guardar la configuración.
 
-## Red
-Para la primera prueba, conecta ambos Android a la misma red Wi-Fi. Si el coche crea un punto de acceso Wi-Fi, conecta también el móvil a ese punto. Algunas redes aíslan los dispositivos entre sí; en ese caso el stream no podrá establecerse.
+## Cómo configurarlo
 
-El stream MJPEG es una primera versión de baja complejidad y consume más ancho de banda que H.264. La calidad y fluidez dependen del móvil, la Wi-Fi y el WebView.
+1. Instala la APK ROADGUARD en el móvil Android que hará de dashcam.
+2. En ese móvil, abre **Destino directo del móvil dashcam**.
+3. Selecciona SFTP (recomendado), FTPS o FTP.
+4. Introduce host, puerto, usuario, contraseña, carpeta remota y, para SFTP, huella SHA-256.
+5. Activa **Subida automática** y guarda la configuración.
+6. Inicia la cámara y graba un clip. Al detenerlo, se guarda localmente y se añade a la cola de subida.
+7. Si no hay conexión, el móvil conserva el clip y WorkManager reintenta cuando vuelve la red.
+8. En la pantalla del coche, selecciona **Modo receptor** e introduce la dirección MJPEG que muestra el móvil dashcam.
 
-## Limitaciones importantes
-- La grabación en el receptor se inicia y detiene desde la interfaz; todavía no es una grabación continua segmentada MP4 en segundo plano.
-- Los clips WebM se envían automáticamente al detener la grabación si la subida automática está activada.
-- FTP/FTPS/SFTP se reintentan cuando no hay red. SFTP requiere introducir la huella SHA-256 del servidor.
-- RTMP/SRT todavía no están implementados.
-- La transmisión y la instalación deben probarse en los dos dispositivos Android reales antes de utilizarla en carretera.
+**Importante:** configura las credenciales en el móvil dashcam, no en la pantalla del coche. La pantalla solo recibe el vídeo local.
 
-## Seguridad
-Monta el móvil de forma segura, configura la aplicación antes de conducir y no interactúes con ella durante la marcha.
+## Estado de las funciones
 
+- MJPEG en directo por Wi-Fi local: primera implementación disponible, requiere prueba en los dos dispositivos.
+- Grabación de clips WebM: disponible desde la interfaz mientras la aplicación está abierta.
+- Envío directo FTP/FTPS/SFTP desde el móvil dashcam: implementado en la APK; requiere credenciales correctas y prueba real con el servidor.
+- Reintentos de subida y cola persistente: implementados mediante WorkManager.
+- Reanudación de subidas parciales: no implementada; un intento fallido vuelve a enviar el archivo completo.
+- Grabación continua segmentada MP4 en segundo plano: pendiente.
+- RTMP/SRT: pendiente.
+- WebRTC remoto por Internet: pendiente; el MJPEG actual está pensado para la misma Wi-Fi.
 
-## Servidor de conexión ROADGUARD
+## Seguridad y limitaciones
 
-Se ha añadido un servicio Node.js en [`server/`](./server) para señalización WebRTC y recepción de clips con reenvío SFTP/FTPS. Consulta [las instrucciones de despliegue](./server/README.md).
+- Se recomienda SFTP o FTPS. FTP transmite credenciales y datos sin cifrado.
+- La carpeta remota debe existir y permitir escritura.
+- Para SFTP, la huella SHA-256 debe corresponder al host real.
+- Android puede limitar cámara y micrófono en segundo plano. Esta versión no garantiza grabación continua si se cierra la aplicación o el sistema la detiene.
+- Antes de usarla en carretera, prueba estabilidad, temperatura, consumo y calidad en los dispositivos reales. Configura todo antes de iniciar la marcha y no manipules el teléfono conduciendo.
 
-**Estado:** backend preparado en código; aún requiere despliegue con variables privadas y la integración del cliente Android para completar el vídeo iPhone → pantalla del coche. El servidor de señalización no retransmite por sí solo el vídeo en directo; para redes incompatibles con P2P hará falta TURN.
+## Servidor relay opcional
+
+La carpeta [server/](./server) contiene un backend experimental de señalización y recepción de clips. **No es necesario para la arquitectura directa descrita arriba** y no debe desplegarse para las subidas FTP/SFTP desde el móvil.
