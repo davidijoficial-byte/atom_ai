@@ -27,10 +27,10 @@ jobs:
       - name: Upload site
         uses: actions/upload-pages-artifact@v3
         with:
-          name: matchlive-pages
+          name: matchlive-pages-${{ github.run_id }}-${{ github.run_attempt }}
           path: web
       - name: Deploy
         id: deployment
         uses: actions/deploy-pages@v4
         with:
-          artifact_name: matchlive-pages
+          artifact_name: matchlive-pages-${{ github.run_id }}-${{ github.run_attempt }}
