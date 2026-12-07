@@ -14,3 +14,6 @@ android {
         versionName = "0.1.0"
     }
 }
+dependencies {
+    implementation("org.nanohttpd:nanohttpd:2.3.1")
+}
