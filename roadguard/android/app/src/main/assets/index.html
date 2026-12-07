@@ -72,15 +72,21 @@ async function makePeer(){
  };
 }
 $('startCamera').onclick=async()=>{try{
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('El WebView no ofrece acceso multimedia. Actualiza Android System WebView y Chrome.');
  const videoConstraints={facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080}};
- try{stream=await navigator.mediaDevices.getUserMedia({video:videoConstraints,audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true}})}
- catch(audioError){stream=await navigator.mediaDevices.getUserMedia({video:videoConstraints,audio:false});status('cameraStatus','Cámara activa, pero el micrófono no está disponible: '+audioError.message,'warn')}
+ stream=await navigator.mediaDevices.getUserMedia({video:videoConstraints,audio:{echoCancellation:false,noiseSuppression:true,autoGainControl:true}});
+ const audioTracks=stream.getAudioTracks();
+ if(!audioTracks.length){stream.getTracks().forEach(t=>t.stop());stream=null;throw new Error('Android no ha entregado ninguna pista de micrófono (audioTracks=0).')}
  $('localVideo').srcObject=stream;$('cameraPlaceholder').classList.add('hidden');$('stopCamera').disabled=false;$('recordBtn').disabled=false;
  const t=stream.getVideoTracks()[0].getSettings();$('resolution').textContent=(t.width||'?')+'×'+(t.height||'?');
- const hasAudio=stream.getAudioTracks().length>0;
- status('cameraStatus',hasAudio?'Cámara y micrófono activos. Vista previa lista.':'Cámara activa SIN audio. Revisa el permiso de micrófono.','good');
- if(window.RoadguardNative&&window.RoadguardNative.getStreamUrl){status('cameraStatus',(hasAudio?'Cámara y micrófono activos. ':'Cámara activa sin micrófono. ')+'Dirección local: '+window.RoadguardNative.getStreamUrl(),'good');}
- }catch(e){status('cameraStatus','No se pudo iniciar la cámara: '+(e&&e.message?e.message:String(e)),'warn')}
+ const a=audioTracks[0].getSettings();
+ status('cameraStatus','Cámara y micrófono activos. Pista de audio: '+(a.deviceId?'detectada':'disponible')+'. Vista previa lista.','good');
+ if(window.RoadguardNative&&window.RoadguardNative.getStreamUrl)status('cameraStatus','Cámara y micrófono activos. Dirección local: '+window.RoadguardNative.getStreamUrl(),'good');
+ }catch(e){
+ if(stream){stream.getTracks().forEach(t=>t.stop());stream=null}
+ const name=e&&e.name?e.name:'Error',message=e&&e.message?e.message:String(e);
+ status('cameraStatus','No se pudo activar cámara + micrófono. Error '+name+': '+message+'. Comprueba el interruptor de privacidad del micrófono de Android, que ninguna otra app lo esté usando y vuelve a intentarlo.','warn');
+ }
 };
 $('stopCamera').onclick=()=>{if(recorder&&recorder.state!=='inactive')recorder.stop();if(pc){pc.close();pc=null}if(signalSocket){signalSocket.close();signalSocket=null}if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;$('localVideo').srcObject=null;$('cameraPlaceholder').classList.remove('hidden');$('stopCamera').disabled=true;$('recordBtn').disabled=true;$('recState').textContent='Inactivo';status('cameraStatus','Cámara detenida.')};
 $('recordBtn').onclick=()=>{if(!stream)return;if(!recorder||recorder.state==='inactive'){chunks=[];let mime=['video/webm;codecs=vp9,opus','video/webm;codecs=vp8,opus','video/webm'].find(x=>MediaRecorder.isTypeSupported(x));if(!mime){status('cameraStatus','Este navegador no permite grabación WebM.','warn');return}recorder=new MediaRecorder(stream,{mimeType:mime});recorder.ondataavailable=e=>{if(e.data.size)chunks.push(e.data)};recorder.onstop=()=>{const blob=new Blob(chunks,{type:mime});const name='ROADGUARD_'+new Date().toISOString().replace(/[:.]/g,'-')+'.webm';const url=URL.createObjectURL(blob);clips++;$('clipCount').textContent=clips;const a=document.createElement('a');a.href=url;a.download=name;a.textContent='Descargar clip · '+(blob.size/1048576).toFixed(1)+' MB';const item=document.createElement('div');item.className='item';item.append(a);$('clips').prepend(item);sendBlobToNative(blob,name,'cameraStatus');$('recordBtn').textContent='● Grabar clip';$('recState').textContent='Guardado'};recorder.start(1000);started=Date.now();$('recState').textContent='Grabando';$('recordBtn').textContent='■ Detener clip';tick=setInterval(()=>{let s=Math.floor((Date.now()-started)/1000);$('duration').textContent=String(Math.floor(s/60)).padStart(2,'0')+':'+String(s%60).padStart(2,'0')},500)}else recorder.stop()};
