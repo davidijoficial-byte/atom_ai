@@ -42,7 +42,7 @@ async function sendBlobToNative(blob,name,statusId){const cfg=JSON.parse(localSt
 async function connectSignaling(role){
  const url=$('signalUrl').value.trim(),token=$('signalToken').value.trim(),room=$('signalRoom').value.trim();
  if(!url||!token||!room)throw new Error('Completa servidor WebSocket, token y sala');
- if(!/^wss?:\\/\\//i.test(url))throw new Error('La dirección debe comenzar por ws:// o wss://');
+ if(!/^wss?:\/\//i.test(url))throw new Error('La dirección debe comenzar por ws:// o wss://');
  if(signalSocket&&signalSocket.readyState===WebSocket.OPEN)signalSocket.close();
  signalSocket=new WebSocket(url);
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('Tiempo agotado conectando al servidor')),10000);signalSocket.onopen=()=>{clearTimeout(timeout);signalSocket.send(JSON.stringify({type:'auth',token,room,role}));resolve()};signalSocket.onerror=()=>{clearTimeout(timeout);reject(new Error('No se pudo conectar al servidor de señalización'))}});
