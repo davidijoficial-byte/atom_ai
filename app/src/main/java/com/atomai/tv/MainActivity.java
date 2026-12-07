@@ -46,6 +46,7 @@ import java.util.regex.Pattern;
 
 public class MainActivity extends Activity {
     private static final int PICK_PLAYLIST = 4102;
+    private static final String DEFAULT_PLAYLIST_URL = "http://192.168.0.172:8090/playlist.m3u";
     private final ArrayList<Channel> channels = new ArrayList<>();
     private final Set<String> favorites = new HashSet<>();
     private final ExecutorService io = Executors.newSingleThreadExecutor();
@@ -77,6 +78,7 @@ public class MainActivity extends Activity {
         buildInterface();
         loadSavedChannels();
         refreshChannels();
+        importPlaylist(DEFAULT_PLAYLIST_URL,"Servidor local");
     }
 
     private int dp(float v) { return (int)(v * getResources().getDisplayMetrics().density); }
@@ -137,8 +139,7 @@ public class MainActivity extends Activity {
         searchInput.setHintTextColor(Color.GRAY); searchInput.setHint("Buscar canal o categoría…");
         searchInput.setTextSize(14); searchInput.setPadding(dp(10),0,dp(10),0);
         searchInput.setBackgroundTintList(android.content.res.ColorStateList.valueOf(Color.rgb(55,85,125)));
-        filters.addView(searchInput,new LinearLayout.LayoutParams(0,dp(46),1));
-        favoritesButton = button("☆ Favoritos");
+        filters.addView(searchInput,new LinearLayout.LayoutParams(0,dp(46),1));        favoritesButton = button("☆ Favoritos");
         favoritesButton.setOnClickListener(v -> {
             favoritesOnly=!favoritesOnly;
             favoritesButton.setText(favoritesOnly?"★ Ver todos":"☆ Favoritos");
@@ -277,8 +278,7 @@ public class MainActivity extends Activity {
                 final int selectedPort=ftpPort;
                 final String selectedDir=dir;
                 prefs.edit().putString("host",h).putString("port",String.valueOf(ftpPort))
-                    .putString("user",u).putString("path",dir).apply();
-                setStatus("Conectando a "+h+":"+selectedPort+"…");
+                    .putString("user",u).putString("path",dir).apply();                setStatus("Conectando a "+h+":"+selectedPort+"…");
                 io.execute(() -> {
                     FTPClient ftpClient=new FTPClient();
                     try {
@@ -344,7 +344,10 @@ public class MainActivity extends Activity {
                 int code=c.getResponseCode(); if(code<200||code>=300) throw new Exception("El servidor respondió "+code);
                 BufferedReader r=new BufferedReader(new InputStreamReader(c.getInputStream(),"UTF-8"));
                 ArrayList<Channel> found=parseM3u(r); r.close();
-                main.post(() -> addChannels(found,label));
+                main.post(() -> {
+                    if ("Servidor local".equals(label)) channels.clear();
+                    addChannels(found,label);
+                });
             } catch(Exception e) { main.post(() -> setStatus("No se pudo importar: "+e.getMessage())); }
             finally { if(c!=null)c.disconnect(); }
         });
@@ -413,12 +416,12 @@ public class MainActivity extends Activity {
             Button star=button(favorite?"★":"☆"); star.setTextColor(favorite?Color.rgb(255,205,80):Color.WHITE);
             star.setOnClickListener(v->{if(favorites.contains(c.url))favorites.remove(c.url);else favorites.add(c.url);saveChannels();refreshChannels();});
             row.addView(star,new LinearLayout.LayoutParams(dp(54),dp(46)));
+            item.setFocusable(true); item.setFocusableInTouchMode(true);
             item.setOnClickListener(v->play(c));
             LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,dp(48)); lp.bottomMargin=dp(3);
             channelList.addView(row,lp); shown++;
         }
-        if(shown==0) {
-            TextView empty=text(channels.isEmpty()?"Importa una lista M3U para ver canales.":"No hay canales que coincidan con el filtro.",13,Color.LTGRAY);
+        if(shown==0) {            TextView empty=text(channels.isEmpty()?"Importa una lista M3U para ver canales.":"No hay canales que coincidan con el filtro.",13,Color.LTGRAY);
             empty.setPadding(dp(8),dp(12),dp(8),dp(12)); channelList.addView(empty);
         }
     }
