@@ -61,25 +61,40 @@ public class MainActivity extends Activity {
         webView.setWebViewClient(new WebViewClient());
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest request) {
-                runOnUiThread(() -> {
-                    if (hasMediaPermissions()) request.grant(request.getResources());
-                    else {
-                        pendingRequest = request;
-                        requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, REQUEST_MEDIA);
-                    }
-                });
+                runOnUiThread(() -> handleWebPermissionRequest(request));
             }
         });
         setContentView(webView);
         try { cameraServer = new CameraServer(); cameraServer.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false); }
         catch (IOException e) { e.printStackTrace(); }
-        if (!hasMediaPermissions()) requestPermissions(new String[]{Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO}, REQUEST_MEDIA);
+        // Los permisos se solicitan justo cuando la página intenta abrir la cámara.
+        // Así evitamos lanzar un diálogo duplicado antes de que WebView lo necesite.
         webView.loadUrl("file:///android_asset/index.html");
     }
 
-    private boolean hasMediaPermissions() {
-        return checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
-            && checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+    private void handleWebPermissionRequest(PermissionRequest request) {
+        if (isFinishing() || isDestroyed()) { request.deny(); return; }
+        pendingRequest = request;
+        java.util.ArrayList<String> missing = new java.util.ArrayList<>();
+        for (String resource : request.getResources()) {
+            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)
+                    && checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.CAMERA);
+            } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)
+                    && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                missing.add(Manifest.permission.RECORD_AUDIO);
+            }
+        }
+        if (missing.isEmpty()) {
+            request.grant(request.getResources());
+            pendingRequest = null;
+        } else {
+            requestPermissions(missing.toArray(new String[0]), REQUEST_MEDIA);
+        }
+    }
+
+    private boolean isAndroidPermissionGranted(String permission) {
+        return checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
     }
 
     private String localAddress() {
@@ -253,9 +268,20 @@ public class MainActivity extends Activity {
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(requestCode, permissions, results);
         if (requestCode == REQUEST_MEDIA && pendingRequest != null) {
-            if (hasMediaPermissions()) pendingRequest.grant(pendingRequest.getResources());
-            else pendingRequest.deny();
+            java.util.ArrayList<String> granted = new java.util.ArrayList<>();
+            for (String resource : pendingRequest.getResources()) {
+                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)
+                        && isAndroidPermissionGranted(Manifest.permission.CAMERA)) {
+                    granted.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
+                } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)
+                        && isAndroidPermissionGranted(Manifest.permission.RECORD_AUDIO)) {
+                    granted.add(PermissionRequest.RESOURCE_AUDIO_CAPTURE);
+                }
+            }
+            PermissionRequest request = pendingRequest;
             pendingRequest = null;
+            if (granted.isEmpty()) request.deny();
+            else request.grant(granted.toArray(new String[0]));
         }
     }
 
