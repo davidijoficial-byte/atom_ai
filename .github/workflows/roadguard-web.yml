@@ -1,5 +1,5 @@
 name: Publish ROADGUARD Web
-# Deploys the iPhone-compatible PWA from roadguard/web
+# Deploys ROADGUARD separately without replacing the existing root web app.
 on:
   push:
     branches: [roadguard]
@@ -14,10 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Publish web app to gh-pages
+      - name: Publish ROADGUARD under its own path on gh-pages
         uses: peaceiris/actions-gh-pages@v4
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
           publish_dir: ./roadguard/web
           publish_branch: gh-pages
-          force_orphan: true
+          destination_dir: roadguard
+          keep_files: true
+          force_orphan: false
