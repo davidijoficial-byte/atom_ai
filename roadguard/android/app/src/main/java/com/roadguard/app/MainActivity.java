@@ -13,6 +13,7 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 
 import androidx.work.Constraints;
+import androidx.work.ExistingWorkPolicy;
 import androidx.work.Data;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
@@ -47,6 +48,7 @@ public class MainActivity extends Activity {
         super.onCreate(savedInstanceState);
         queueDir = new File(getFilesDir(), "roadguard-queue");
         if (!queueDir.exists()) queueDir.mkdirs();
+        enqueuePendingUploads();
         webView = new WebView(this);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -126,7 +128,7 @@ public class MainActivity extends Activity {
             activeClipOutput = null;
             activeClip = null;
             if (ready.length() == 0) { ready.delete(); return false; }
-            enqueueUpload(ready);
+            if (isAutoUploadEnabled()) enqueueUpload(ready);
             return true;
         } catch (Exception e) {
             try { if (activeClipOutput != null) activeClipOutput.close(); } catch (Exception ignored) {}
@@ -137,13 +139,32 @@ public class MainActivity extends Activity {
         }
     }
 
+    private boolean isAutoUploadEnabled() {
+        try {
+            JSONObject cfg = SecureConfig.load(getApplicationContext());
+            return cfg.optBoolean("autoUpload", false)
+                    && !cfg.optString("host", "").trim().isEmpty();
+        } catch (Exception ignored) { return false; }
+    }
+
+    private void enqueuePendingUploads() {
+        if (!isAutoUploadEnabled()) return;
+        File[] pending = queueDir.listFiles();
+        if (pending == null) return;
+        for (File file : pending) {
+            if (file.isFile() && !file.getName().endsWith(".part") && file.length() > 0)
+                enqueueUpload(file);
+        }
+    }
+
     private void enqueueUpload(File file) {
         Constraints constraints = new Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build();
         Data input = new Data.Builder().putString("file_path", file.getAbsolutePath()).build();
         OneTimeWorkRequest request = new OneTimeWorkRequest.Builder(ClipUploadWorker.class)
                 .setInputData(input).setConstraints(constraints)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 30, TimeUnit.SECONDS).build();
-        WorkManager.getInstance(getApplicationContext()).enqueue(request);
+        WorkManager.getInstance(getApplicationContext()).enqueueUniqueWork(
+                "roadguard-upload-" + file.getName(), ExistingWorkPolicy.KEEP, request);
     }
 
     private class CameraBridge {
