@@ -225,9 +225,6 @@ public class MainActivity extends Activity {
             return "http://" + localAddress() + ":" + STREAM_PORT + "/live.mjpg";
         }
         @JavascriptInterface public String getSignalUrl() {
-            return "ws://" + localAddress() + ":" + SIGNAL_PORT;
-        }
-        @JavascriptInterface public String getTailscaleSignalUrl() {
             String address = tailscaleAddress();
             return address.isEmpty() ? "" : "ws://" + address + ":" + SIGNAL_PORT;
         }
