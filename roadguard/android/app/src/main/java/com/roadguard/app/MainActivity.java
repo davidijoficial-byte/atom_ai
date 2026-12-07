@@ -11,6 +11,10 @@ import android.webkit.WebChromeClient;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
+import android.webkit.WebResourceRequest;
+import android.net.Uri;
+
+import androidx.webkit.WebViewAssetLoader;
 
 import androidx.work.Constraints;
 import androidx.work.ExistingWorkPolicy;
@@ -35,6 +39,7 @@ import java.util.concurrent.TimeUnit;
 
 public class MainActivity extends Activity {
     private WebView webView;
+    private WebViewAssetLoader assetLoader;
     private PermissionRequest pendingRequest;
     private CameraServer cameraServer;
     private static volatile byte[] latestFrame;
@@ -54,11 +59,18 @@ public class MainActivity extends Activity {
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
-        settings.setAllowFileAccess(true);
-        settings.setAllowContentAccess(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         webView.addJavascriptInterface(new CameraBridge(), "RoadguardNative");
-        webView.setWebViewClient(new WebViewClient());
+        assetLoader = new WebViewAssetLoader.Builder()
+                .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
+                .build();
+        webView.setWebViewClient(new WebViewClient() {
+            @Override public android.webkit.WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
+                return assetLoader.shouldInterceptRequest(request.getUrl());
+            }
+        });
         webView.setWebChromeClient(new WebChromeClient() {
             @Override public void onPermissionRequest(PermissionRequest request) {
                 runOnUiThread(() -> handleWebPermissionRequest(request));
@@ -69,7 +81,7 @@ public class MainActivity extends Activity {
         catch (IOException e) { e.printStackTrace(); }
         // Los permisos se solicitan justo cuando la página intenta abrir la cámara.
         // Así evitamos lanzar un diálogo duplicado antes de que WebView lo necesite.
-        webView.loadUrl("file:///android_asset/index.html");
+        webView.loadUrl("https://appassets.androidplatform.net/assets/index.html");
     }
 
     private void handleWebPermissionRequest(PermissionRequest request) {
@@ -193,6 +205,10 @@ public class MainActivity extends Activity {
                 if (frame.length > 240000) return;
                 latestFrame = frame;
             } catch (Exception ignored) {}
+        }
+        @JavascriptInterface public String getServerSettings() {
+            try { return SecureConfig.load(getApplicationContext()).toString(); }
+            catch (Exception e) { return "{}"; }
         }
         @JavascriptInterface public boolean saveServerSettings(String type, String host, String port,
                 String user, String password, String path, String fingerprint, boolean autoUpload) {
