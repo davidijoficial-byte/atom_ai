@@ -192,6 +192,7 @@ public class MainActivity extends Activity {
                 cfg.put("fingerprint", fingerprint == null ? "" : fingerprint.trim());
                 cfg.put("autoUpload", autoUpload);
                 SecureConfig.save(MainActivity.this, cfg);
+                enqueuePendingUploads();
                 return true;
             } catch (Exception e) { return false; }
         }
