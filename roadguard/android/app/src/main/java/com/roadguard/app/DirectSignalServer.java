@@ -77,10 +77,12 @@ public class DirectSignalServer extends WebSocketServer {
         java.util.Set<WebSocket> group = peers.get(room);
         if (group == null) return;
         group.remove(conn);
-        for (WebSocket peer : group) {
-            if (peer.isOpen()) sendJson(peer, new JSONObject()
-                    .put("type", "peer-left").put("role", role == null ? "" : role));
-        }
+        try {
+            for (WebSocket peer : group) {
+                if (peer.isOpen()) sendJson(peer, new JSONObject()
+                        .put("type", "peer-left").put("role", role == null ? "" : role));
+            }
+        } catch (Exception ignored) { }
         if (group.isEmpty()) peers.remove(room);
     }
 
@@ -89,6 +91,6 @@ public class DirectSignalServer extends WebSocketServer {
     }
 
     @Override public void onStart() {
-        System.out.println("ROADGUARD local signaling ready on port " + getPort());
+        System.out.println("ROADGUARD local signaling ready on port 8766");
     }
 }
