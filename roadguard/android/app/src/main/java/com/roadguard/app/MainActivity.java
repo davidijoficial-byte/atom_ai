@@ -34,6 +34,7 @@ import java.io.IOException;
 import java.net.Inet4Address;
 import java.net.NetworkInterface;
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.util.Enumeration;
 import java.util.concurrent.TimeUnit;
 
@@ -42,6 +43,8 @@ public class MainActivity extends Activity {
     private WebViewAssetLoader assetLoader;
     private PermissionRequest pendingRequest;
     private CameraServer cameraServer;
+    private DirectSignalServer directSignalServer;
+    private static final int SIGNAL_PORT = 8766;
     private static volatile byte[] latestFrame;
     private static final int REQUEST_MEDIA = 71;
     private static final int STREAM_PORT = 8765;
@@ -61,7 +64,7 @@ public class MainActivity extends Activity {
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(false);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_ALWAYS_ALLOW);
         webView.addJavascriptInterface(new CameraBridge(), "RoadguardNative");
         assetLoader = new WebViewAssetLoader.Builder()
                 .addPathHandler("/assets/", new WebViewAssetLoader.AssetsPathHandler(this))
@@ -79,6 +82,8 @@ public class MainActivity extends Activity {
         setContentView(webView);
         try { cameraServer = new CameraServer(); cameraServer.start(NanoHTTPD.SOCKET_READ_TIMEOUT, false); }
         catch (IOException e) { e.printStackTrace(); }
+        try { directSignalServer = new DirectSignalServer(SIGNAL_PORT); directSignalServer.start(); }
+        catch (Exception e) { e.printStackTrace(); }
         // Los permisos se solicitan justo cuando la página intenta abrir la cámara.
         // Así evitamos lanzar un diálogo duplicado antes de que WebView lo necesite.
         webView.loadUrl("https://appassets.androidplatform.net/assets/index.html");
@@ -198,6 +203,9 @@ public class MainActivity extends Activity {
         @JavascriptInterface public String getStreamUrl() {
             return "http://" + localAddress() + ":" + STREAM_PORT + "/live.mjpg";
         }
+        @JavascriptInterface public String getSignalUrl() {
+            return "ws://" + localAddress() + ":" + SIGNAL_PORT;
+        }
         @JavascriptInterface public void publishFrame(String encoded) {
             try {
                 if (encoded == null || encoded.length() > 350000) return;
@@ -308,6 +316,7 @@ public class MainActivity extends Activity {
 
     @Override protected void onDestroy() {
         if (cameraServer != null) cameraServer.stop();
+        if (directSignalServer != null) directSignalServer.stop();
         latestFrame = null;
         if (webView != null) { webView.loadUrl("about:blank"); webView.destroy(); }
         super.onDestroy();
