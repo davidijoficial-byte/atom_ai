@@ -34,12 +34,13 @@ label{display:block;color:#b9c9dc;font-size:12px;font-weight:650;margin:12px 0 6
 </main>
 <canvas id="streamCanvas" width="640" height="360" hidden></canvas>
 <script>
-const $=id=>document.getElementById(id);let stream=null,recorder=null,chunks=[],started=0,tick=null,clips=0,pc=null,signalSocket=null,remoteStream=null,receiverRecorder=null,receiverChunks=[];
+const $=id=>document.getElementById(id);let stream=null,recorder=null,chunks=[],started=0,tick=null,clips=0,pc=null,signalSocket=null,remoteStream=null,receiverRecorder=null,receiverChunks=[],pendingIce=[];
 function mode(which){$('cameraMode').classList.toggle('hidden',which!=='camera');$('receiverMode').classList.toggle('hidden',which!=='receiver');$('cameraTab').classList.toggle('active',which==='camera');$('receiverTab').classList.toggle('active',which==='receiver')}
 $('cameraTab').onclick=()=>mode('camera');$('receiverTab').onclick=()=>mode('receiver');
 function status(id,msg,cls=''){const e=$(id);e.textContent=msg;e.className='status '+cls}
 async function sendBlobToNative(blob,name,statusId){const cfg=JSON.parse(localStorage.getItem('roadguard-settings')||'{}');if(!window.RoadguardNative||cfg.autoUpload==='no')return false;try{if(!window.RoadguardNative.beginClip(name))throw new Error('No se pudo crear el archivo en la cola');const bytes=new Uint8Array(await blob.arrayBuffer());const step=60000;for(let i=0;i<bytes.length;i+=step){const part=bytes.subarray(i,Math.min(i+step,bytes.length));let binary='';for(let j=0;j<part.length;j++)binary+=String.fromCharCode(part[j]);if(!window.RoadguardNative.appendClipChunk(btoa(binary)))throw new Error('Error guardando un fragmento');await new Promise(resolve=>setTimeout(resolve,0))}if(!window.RoadguardNative.finishClip())throw new Error('No se pudo programar el envío');status(statusId,'Clip guardado en la cola local del móvil dashcam. Se enviará al servidor cuando haya conexión.','good');return true}catch(e){window.RoadguardNative.cancelClip();status(statusId,'No se pudo encolar el clip: '+e.message,'warn');return false}}
 async function connectSignaling(role){
+ pendingIce=[];
  const url=role==='camera'&&window.RoadguardNative&&window.RoadguardNative.getSignalUrl?window.RoadguardNative.getSignalUrl():$('signalUrl').value.trim();
  const room=$('signalRoom').value.trim()||'coche';
  if(role==='camera'&&!url)throw new Error('No detecto la IP de Tailscale. Abre Tailscale en este móvil y comprueba que aparece conectado.');
@@ -52,26 +53,32 @@ async function connectSignaling(role){
   try{
    if(msg.type==='ready'){status(role==='camera'?'cameraStatus':'receiverStatus','Señalización Tailscale conectada. Esperando al otro dispositivo…','good');}
    if(msg.type==='peer-joined'&&role==='camera'){await makePeer();const offer=await pc.createOffer();await pc.setLocalDescription(offer);signalSocket.send(JSON.stringify({type:'offer',data:pc.localDescription}));}
-   if(msg.type==='offer'&&role==='receiver'){await makePeer();await pc.setRemoteDescription(new RTCSessionDescription(msg.data));const answer=await pc.createAnswer();await pc.setLocalDescription(answer);signalSocket.send(JSON.stringify({type:'answer',data:pc.localDescription}));}
-   if(msg.type==='answer'&&role==='camera'&&pc)await pc.setRemoteDescription(new RTCSessionDescription(msg.data));
-   if(msg.type==='ice'&&pc&&msg.data){try{await pc.addIceCandidate(new RTCIceCandidate(msg.data))}catch(e){console.warn('ICE candidate',e)}}
+   if(msg.type==='offer'&&role==='receiver'){await makePeer();await pc.setRemoteDescription(new RTCSessionDescription(msg.data));await flushPendingIce();const answer=await pc.createAnswer();await pc.setLocalDescription(answer);signalSocket.send(JSON.stringify({type:'answer',data:pc.localDescription}));}
+   if(msg.type==='answer'&&role==='camera'&&pc){await pc.setRemoteDescription(new RTCSessionDescription(msg.data));await flushPendingIce();}
+   if(msg.type==='ice'&&msg.data){if(pc&&pc.remoteDescription){try{await pc.addIceCandidate(new RTCIceCandidate(msg.data))}catch(e){console.warn('ICE candidate',e)}}else{pendingIce.push(msg.data)}}
    if(msg.type==='peer-left'){status(role==='camera'?'cameraStatus':'receiverStatus','El otro dispositivo se ha desconectado.','warn');}
    if(msg.type==='error')status(role==='camera'?'cameraStatus':'receiverStatus',msg.message||'Error de señalización local','warn');
   }catch(e){status(role==='camera'?'cameraStatus':'receiverStatus','Error WebRTC: '+e.message,'warn')}
  };
  await new Promise((resolve,reject)=>{const timeout=setTimeout(()=>reject(new Error('Tiempo agotado conectando al móvil emisor')),10000);signalSocket.onopen=()=>{clearTimeout(timeout);signalSocket.send(JSON.stringify({type:'hello',room,role}));resolve()};signalSocket.onerror=()=>{clearTimeout(timeout);reject(new Error('No se pudo conectar. Comprueba la IP y que ambos estén en la misma Wi-Fi.'))};signalSocket.onclose=()=>{clearTimeout(timeout);}});
 }
+async function flushPendingIce(){
+ if(!pc||!pc.remoteDescription||!pendingIce.length)return;
+ const queued=pendingIce.splice(0);
+ for(const candidate of queued){try{await pc.addIceCandidate(new RTCIceCandidate(candidate))}catch(e){console.warn('ICE pendiente',e)}}
+}
 async function makePeer(){
  if(pc)pc.close();
  pc=new RTCPeerConnection({iceServers:[]});
  pc.onicecandidate=e=>{if(e.candidate&&signalSocket&&signalSocket.readyState===WebSocket.OPEN)signalSocket.send(JSON.stringify({type:'ice',data:e.candidate}))};
- pc.onconnectionstatechange=()=>{const role=$('cameraMode').classList.contains('hidden')?'receiver':'camera';const id=role==='camera'?'cameraStatus':'receiverStatus';if(pc.connectionState==='connected')status(id,'Conexión WebRTC activa: vídeo y audio transmitiéndose.','good');else if(['failed','disconnected'].includes(pc.connectionState))status(id,'Conexión interrumpida: '+pc.connectionState,'warn')};
+ pc.oniceconnectionstatechange=()=>{if($('cameraMode').classList.contains('hidden')){$('signalState').textContent=pc.iceConnectionState;}const role=$('cameraMode').classList.contains('hidden')?'receiver':'camera';const id=role==='camera'?'cameraStatus':'receiverStatus';if(['failed','disconnected'].includes(pc.iceConnectionState))status(id,'Conexión ICE '+pc.iceConnectionState+'. Comprueba que Tailscale esté conectado en ambos dispositivos.','warn')};
+ pc.onconnectionstatechange=()=>{const role=$('cameraMode').classList.contains('hidden')?'receiver':'camera';const id=role==='camera'?'cameraStatus':'receiverStatus';if(pc.connectionState==='connected')status(id,'Conexión WebRTC activa: vídeo y audio transmitiéndose.','good');else if(['failed','disconnected'].includes(pc.connectionState))status(id,'Conexión WebRTC interrumpida: '+pc.connectionState,'warn')};
  if(stream)stream.getTracks().forEach(track=>pc.addTrack(track,stream));
  pc.ontrack=e=>{
-  remoteStream=e.streams&&e.streams[0]?e.streams[0]:new MediaStream([e.track]);
+  if(e.streams&&e.streams[0])remoteStream=e.streams[0];else{if(!remoteStream)remoteStream=new MediaStream();if(!remoteStream.getTracks().some(t=>t.id===e.track.id))remoteStream.addTrack(e.track)}
   const v=$('remoteVideo');v.srcObject=remoteStream;v.classList.remove('hidden');$('receiverPlaceholder').classList.add('hidden');
-  v.muted=false;v.volume=1;v.play().catch(()=>status('receiverStatus','Pulsa reproducir en el vídeo para activar el sonido.','warn'));
-  $('recordReceiver').disabled=false;$('signalState').textContent='En directo';
+  v.muted=true;v.volume=1;v.play().then(()=>{v.muted=false;status('receiverStatus','Vídeo recibido. Audio en directo.','good')}).catch(err=>{status('receiverStatus','Se ha recibido la pista, pero Android bloquea la reproducción automática ('+err.name+'). Pulsa el centro del vídeo para iniciar.','warn')});
+  $('recordReceiver').disabled=false;$('signalState').textContent='Pista recibida';
  };
 }
 $('startCamera').onclick=async()=>{try{
