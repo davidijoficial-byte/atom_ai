@@ -1,29 +1,33 @@
 # ROADGUARD
 
-ROADGUARD is a separate Android dashcam project.
+Aplicación Android independiente para usar un teléfono como cámara de carretera y otra pantalla Android como receptor.
 
-## Planned architecture
-- **Camera device:** Android phone mounted securely in the vehicle, captures and records road video.
-- **Car receiver:** Android head unit receives the live feed, displays it and forwards recorded segments to the configured destination.
-- **Destinations:** FTP, FTPS, SFTP and custom HTTP upload for file transfer; RTMP and SRT for live streaming.
+## Estado de desarrollo
+### v0.2 — primera base funcional
+- Modo cámara: usa la cámara trasera del teléfono con permiso del usuario.
+- El teléfono publica fotogramas JPEG como un stream MJPEG por HTTP en el puerto `8765`.
+- URL local anunciada por la aplicación: `http://IP-DEL-MÓVIL:8765/live.mjpg`.
+- Modo receptor: introduce esa URL en la pantalla Android del coche para visualizar la señal en la misma red Wi-Fi.
+- Endpoint de comprobación: `/health`; captura individual: `/live.jpg`.
+- Grabación de clips local en WebM mediante MediaRecorder cuando el navegador WebView lo admite.
 
-## Current prototype (v0.1)
-The `web/index.html` file is a responsive interface prototype. It provides:
-- Camera preview through browser media permissions.
-- Local WebM clip recording and download where MediaRecorder is supported.
-- Receiver URL field and HTML video playback for compatible stream URLs.
-- Persistent server configuration fields for FTP/FTPS/SFTP/RTMP/SRT/HTTP.
-- Mobile-first dark dashboard.
+## Próximas fases
+1. Grabación segmentada MP4 fiable en segundo plano, con bucle y conservación de clips protegidos.
+2. Transferencia automática desde el receptor a FTP, FTPS, SFTP y API HTTP personalizada.
+3. Salida de vídeo en directo RTMP y SRT.
+4. Reconexión, cola de subidas sin conexión, gestión térmica/energética y pruebas en dispositivos reales.
+5. Protección de credenciales mediante Android Keystore y publicación de APK.
 
-**Important:** this prototype does not yet bridge two Android devices, implement FTP/SFTP transfers, or publish RTMP/SRT. Those require the native Android networking/camera modules and a relay/signaling service. The UI explicitly identifies these limitations; do not treat it as a production dashcam.
+## Red
+Para la primera prueba, conecta ambos Android a la misma red Wi-Fi. Si el coche crea un punto de acceso Wi-Fi, conecta también el móvil a ese punto. Algunas redes aíslan los dispositivos entre sí; en ese caso el stream no podrá establecerse.
 
-## Development stages
-1. Responsive interface and camera/receiver interaction prototype.
-2. Native Android camera service with segmented MP4 recording and LAN streaming.
-3. Receiver mode with reconnection, clip retrieval, and local buffering.
-4. Native FTP/FTPS/SFTP and HTTP upload module with credentials protected by Android Keystore.
-5. RTMP/SRT live output, diagnostics and background operation.
-6. APK build and on-device testing.
+El stream MJPEG es una primera versión de baja complejidad y consume más ancho de banda que H.264. La calidad y fluidez dependen del móvil, la Wi-Fi y el WebView.
 
-## Safety
-Mount the phone securely, configure it before driving, and never interact with the app while the vehicle is moving. Local recording should continue if internet access is unavailable.
+## Limitaciones importantes
+- Esta versión no envía todavía los clips a servidores FTP/SFTP.
+- Los campos RTMP/SRT están preparados en la interfaz, pero no hay todavía salida de esos protocolos.
+- La grabación local actual es una función preliminar de navegador; todavía no es una dashcam de producción ni garantiza grabación continua con la pantalla apagada.
+- La transmisión y la instalación deben probarse en los dos dispositivos Android reales antes de utilizarla en carretera.
+
+## Seguridad
+Monta el móvil de forma segura, configura la aplicación antes de conducir y no interactúes con ella durante la marcha.
